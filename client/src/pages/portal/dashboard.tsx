@@ -954,7 +954,7 @@ export default function PortalDashboard() {
           const explicitMarks = tqMarksMap.get(r.exam_questions.id) ?? (r.exam_questions.marks != null && Number(r.exam_questions.marks) > 0 ? Number(r.exam_questions.marks) : undefined);
           allQuestionsMap[r.exam_questions.id] = {
             ...r.exam_questions,
-            marks: explicitMarks ?? resolvePartBMaxMarks(r.exam_questions, attemptObj?.exam_tests),
+            marks: explicitMarks ?? resolvePartBMaxMarks(r.exam_questions, attemptObj?.exam_tests, r.marks_awarded),
             test_question_marks: explicitMarks
           };
         }
@@ -1038,7 +1038,7 @@ export default function PortalDashboard() {
           maxMarks = qM;
         } else if (q.type === 'SUBJECTIVE') {
           earnedMarks = r.marks_awarded ? Number(r.marks_awarded) : 0;
-          maxMarks = allocatedMarks ?? resolvePartBMaxMarks(q, attemptObj?.exam_tests);
+          maxMarks = resolvePartBMaxMarks({ ...q, marks: allocatedMarks }, attemptObj?.exam_tests, r.marks_awarded);
           isCorrect = earnedMarks >= (maxMarks * 0.5);
         }
 
@@ -1050,7 +1050,7 @@ export default function PortalDashboard() {
           : 45;
 
         const resolvedMax = q.part === 'B' 
-          ? (allocatedMarks ?? resolvePartBMaxMarks(q, attemptObj?.exam_tests))
+          ? resolvePartBMaxMarks({ ...q, marks: allocatedMarks }, attemptObj?.exam_tests, r.marks_awarded)
           : maxMarks;
 
         return {
@@ -3576,7 +3576,7 @@ export default function PortalDashboard() {
                                     {responses.filter((r: any) => r.exam_questions?.part === 'B').map((r: any, i: number) => (
                                       <div key={r.id} className="border-b border-black/5 pb-3 last:border-0 last:pb-0">
                                         <p className="text-xs font-bold text-primary mb-1">Question {i + 1} ({r.exam_questions?.topics?.[0] || 'Subjective Sketching'})</p>
-                                        <p className="text-xs font-semibold text-[#262626]">Marks: <span className="text-green-600">{r.marks_awarded != null ? formatScore(r.marks_awarded) : '—'} / {resolvePartBMaxMarks(r.exam_questions || r, attemptObj?.exam_tests)}</span></p>
+                                        <p className="text-xs font-semibold text-[#262626]">Marks: <span className="text-green-600">{r.marks_awarded != null ? formatScore(r.marks_awarded) : '—'} / {resolvePartBMaxMarks(r.exam_questions || r, attemptObj?.exam_tests, r.marks_awarded)}</span></p>
                                         
                                         {r.mentor_comments && (
                                           <div className="bg-black/5 p-2 rounded-lg text-xs mt-2 font-medium text-foreground/70">

@@ -1124,11 +1124,16 @@ export default function AdminPartBEvaluations() {
       partBQs.sort((a, b) => a.id.localeCompare(b.id));
       setQuestions(partBQs);
       
-      // Get responses
       const { data: rData } = await supabase.from('exam_responses').select('*').eq('attempt_id', attempt.id).in('question_id', partBQs.map(q => q.id));
+      const awardedByQ = new Map((rData || []).map((r: any) => [r.question_id, r.marks_awarded]));
+      const reconciledPartBQs = partBQs.map((q: any) => ({
+        ...q,
+        marks: resolvePartBMaxMarks(q, attempt.exam_tests, awardedByQ.get(q.id))
+      }));
+      setQuestions(reconciledPartBQs);
       
       // Map ALL Part B questions to response objects so unuploaded questions can be evaluated on-the-fly
-      const mappedResponses = partBQs.map(q => {
+      const mappedResponses = reconciledPartBQs.map(q => {
         const existing = (rData || []).find((r: any) => r.question_id === q.id);
         return existing || {
           attempt_id: attempt.id,

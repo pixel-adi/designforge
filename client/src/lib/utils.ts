@@ -26,35 +26,55 @@ export function formatScore(value: number | string | null | undefined): string {
 
 /**
  * Resolves the accurate maximum allotted marks for a Part B subjective question.
- * Fallbacks safely if marks were not explicitly recorded in exam_test_questions.
+ * Fallbacks safely if marks were not explicitly recorded in exam_test_questions,
+ * and guarantees maxMarks is never lower than an already-awarded score.
  */
-export function resolvePartBMaxMarks(q: any, test?: any): number {
-  if (!q) return 15;
+export function resolvePartBMaxMarks(q: any, test?: any, awardedMarks?: number | string | null): number {
+  const numericAwarded =
+    awardedMarks != null && awardedMarks !== '' && !isNaN(Number(awardedMarks))
+      ? Number(awardedMarks)
+      : (q?.marks_awarded != null && !isNaN(Number(q.marks_awarded)) ? Number(q.marks_awarded) : 0);
 
-  // Check all common locations where allotted marks might be attached on question or response
-  const candidateMarks = 
-    q.marks ?? 
-    q.test_question_marks ?? 
-    q.maxMarks ?? 
-    q.max_marks ??
-    q.exam_questions?.marks ?? 
-    q.exam_questions?.test_question_marks ?? 
-    q.exam_questions?.maxMarks;
+  let resolved = 0;
 
-  if (candidateMarks != null && !isNaN(Number(candidateMarks)) && Number(candidateMarks) > 0) {
-    return Number(candidateMarks);
+  if (q) {
+    // Check all common locations where allotted marks might be attached on question or response
+    const candidateMarks = 
+      q.marks ?? 
+      q.test_question_marks ?? 
+      q.maxMarks ?? 
+      q.max_marks ??
+      q.exam_questions?.marks ?? 
+      q.exam_questions?.test_question_marks ?? 
+      q.exam_questions?.maxMarks;
+
+    if (candidateMarks != null && !isNaN(Number(candidateMarks)) && Number(candidateMarks) > 0) {
+      resolved = Number(candidateMarks);
+    }
   }
-  
-  // Test format heuristics
-  const testTitle = (test?.title || '').toLowerCase();
-  const progName = (test?.exam_programs?.name || '').toLowerCase();
-  const progFormat = (test?.program_format || '').toLowerCase();
 
-  const isCeed = testTitle.includes('ceed') || progName.includes('ceed') || testTitle.includes('m.des') || testTitle.includes('mdes') || progFormat === 'masters';
-  if (isCeed && !testTitle.includes('uceed') && !progName.includes('uceed')) {
-    return 20;
+  if (resolved <= 0) {
+    // Test format heuristics
+    const testTitle = (test?.title || '').toLowerCase();
+    const progName = (test?.exam_programs?.name || '').toLowerCase();
+    const progFormat = (test?.program_format || '').toLowerCase();
+
+    const isCeed = testTitle.includes('ceed') || progName.includes('ceed') || testTitle.includes('m.des') || testTitle.includes('mdes') || progFormat === 'masters';
+    if (isCeed && !testTitle.includes('uceed') && !progName.includes('uceed')) {
+      resolved = 20;
+    } else {
+      resolved = 15;
+    }
   }
-  return 15;
+
+  // Never display/compute a max mark lower than the actual evaluated score
+  if (numericAwarded > resolved) {
+    const standardBrackets = [20, 25, 30, 35, 40, 50, 60, 75, 100];
+    const matchedBracket = standardBrackets.find(b => b >= numericAwarded);
+    resolved = matchedBracket ?? Math.ceil(numericAwarded / 5) * 5;
+  }
+
+  return resolved;
 }
 
 /**
