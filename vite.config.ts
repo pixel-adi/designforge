@@ -50,6 +50,8 @@ export default defineConfig({
           'vendor-supabase': ['@supabase/supabase-js'],
           'vendor-form': ['react-hook-form', '@hookform/resolvers', 'zod'],
           'vendor-lucide': ['lucide-react'],
+          'vendor-charts': ['recharts'],
+          'vendor-editor': ['react-quill-new', 'quill'],
         },
       },
     },

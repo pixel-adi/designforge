@@ -166,6 +166,7 @@ export const QuestionCardPartA: React.FC<QuestionCardPartAProps> = ({
             alt="Question Diagram"
             className="max-h-[380px] max-w-full rounded-lg object-contain shadow-2xs"
             loading="lazy"
+            decoding="async"
           />
         </div>
       )}
@@ -242,6 +243,7 @@ export const QuestionCardPartA: React.FC<QuestionCardPartAProps> = ({
                         alt={`Option ${String.fromCharCode(65 + optIdx)}`}
                         className="rounded-lg max-h-[300px] max-w-full w-auto h-auto object-contain"
                         loading="lazy"
+                        decoding="async"
                       />
                     </div>
                   )}

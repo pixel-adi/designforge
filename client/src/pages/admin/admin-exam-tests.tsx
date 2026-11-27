@@ -523,9 +523,13 @@ export default function AdminExamTests() {
     return new Set<string>((data || []).map((t: any) => t.question_id));
   };
 
+  const PICKER_COLS = 'id, part, type, difficulty, level, stream, question_category, external_id, content_text, media_url, topics, pyq_tag, pyq_years';
+
   const loadQuestionBank = async (part: 'A' | 'B') => {
-    const { data } = await supabase.from('exam_questions').select('*').eq('part', part).order('created_at', { ascending: false });
-    const usedIds = await getOtherTestsQuestionIds();
+    const [{ data }, usedIds] = await Promise.all([
+      supabase.from('exam_questions').select(PICKER_COLS).eq('part', part).order('created_at', { ascending: false }).limit(5000),
+      getOtherTestsQuestionIds()
+    ]);
     const filtered = (data || []).filter(q => !usedIds.has(q.id));
     setQuestionsBank(filtered);
   };
@@ -608,7 +612,7 @@ export default function AdminExamTests() {
     const usedIds = await getOtherTestsQuestionIds();
 
     for (const sec of template.sections) {
-      const { data: qData } = await supabase.from('exam_questions').select('*').eq('part', sec.part).limit(5000);
+      const { data: qData } = await supabase.from('exam_questions').select(PICKER_COLS).eq('part', sec.part).limit(5000);
       const bank = (qData || []).filter(q => !usedIds.has(q.id));
 
       for (const [type, requiredCount] of Object.entries(sec.requirements)) {

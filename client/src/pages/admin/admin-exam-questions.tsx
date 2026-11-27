@@ -223,20 +223,33 @@ export default function AdminExamQuestions() {
     }
   };
 
-  // Load Master PYQ tags once independently to prevent dropdown items from resetting on pagination
+  // Load Master PYQ tags once independently (cached in sessionStorage for 5m)
   useEffect(() => {
     const loadMasterPyqTags = async () => {
       try {
+        const cachedRaw = sessionStorage.getItem('df_master_pyq_tags_v1');
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached && Array.isArray(cached.tags) && Date.now() - (cached.ts || 0) < 5 * 60 * 1000) {
+            setMasterPyqTags(cached.tags);
+            return;
+          }
+        }
         const { data } = await supabase
           .from("exam_questions")
           .select("pyq_tag")
-          .not("pyq_tag", "is", null);
+          .not("pyq_tag", "is", null)
+          .limit(5000);
         if (data) {
           const tags = new Set<string>();
           data.forEach((r: any) => {
             if (r.pyq_tag && r.pyq_tag.trim()) tags.add(r.pyq_tag.trim());
           });
-          setMasterPyqTags(Array.from(tags).sort());
+          const sorted = Array.from(tags).sort();
+          setMasterPyqTags(sorted);
+          try {
+            sessionStorage.setItem('df_master_pyq_tags_v1', JSON.stringify({ tags: sorted, ts: Date.now() }));
+          } catch (e) {}
         }
       } catch (e) {
         console.warn("Could not load master pyq tags:", e);
@@ -2768,7 +2781,10 @@ export default function AdminExamQuestions() {
   }, [currentPage]);
 
   useEffect(() => {
-    fetchAuditSummary();
+    const idleTimer = setTimeout(() => {
+      fetchAuditSummary();
+    }, 1500);
+    return () => clearTimeout(idleTimer);
   }, []);
 
   const totalQuestionPages = Math.max(1, Math.ceil(totalServerQuestionsCount / itemsPerPage));

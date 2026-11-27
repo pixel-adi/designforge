@@ -122,11 +122,16 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     } catch (e) {}
   }, [filters, candidateId]);
 
-  // Load candidate's historical attempted questions from exam_responses
+  // Load candidate's historical attempted questions from exam_responses (cached 2m in sessionStorage)
   useEffect(() => {
     let isMounted = true;
     const fetchHistoricalPracticed = async () => {
       if (!candidate?.id || !isValidUuid(candidate.id)) return;
+      const cacheKeyHist = `df_qb_hist_sync_${candidate.id}`;
+      try {
+        const lastSync = sessionStorage.getItem(cacheKeyHist);
+        if (lastSync && Date.now() - Number(lastSync) < 2 * 60 * 1000) return;
+      } catch (e) {}
       try {
         const { data: attempts } = await supabase
           .from('exam_attempts')
@@ -157,6 +162,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             });
           }
         }
+        try {
+          sessionStorage.setItem(cacheKeyHist, String(Date.now()));
+        } catch (e) {}
       } catch (err) {
         console.warn('Failed to load past question attempt history:', err);
       }

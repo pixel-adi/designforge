@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
@@ -11,13 +11,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip as RechartsTooltip, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, ScatterChart, Scatter, Cell, Legend } from "recharts";
-import { PortalPrepTrackerSection } from "@/prep-tracker/components/PortalPrepTrackerSection";
 import { PortalWeeklyUpdatesModal } from "@/prep-tracker/components/PortalWeeklyUpdatesModal";
 import { ExamCountdownTimer } from "@/prep-tracker/components/ExamCountdownTimer";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { formatScore, resolvePartBMaxMarks, isValidUuid } from "@/lib/utils";
-import CustomTestCreatorModal from "./CustomTestCreatorModal";
-import { QuestionBankView } from "./question-bank/QuestionBankView";
+
+const PortalPrepTrackerSection = lazy(() =>
+  import("@/prep-tracker/components/PortalPrepTrackerSection").then(m => ({ default: m.PortalPrepTrackerSection }))
+);
+const CustomTestCreatorModal = lazy(() => import("./CustomTestCreatorModal"));
+const QuestionBankView = lazy(() =>
+  import("./question-bank/QuestionBankView").then(m => ({ default: m.QuestionBankView }))
+);
 const CustomScatterTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length && payload[0] && payload[0].payload) {
     const data = payload[0].payload;
@@ -4058,12 +4063,14 @@ export default function PortalDashboard() {
           )}
 
           {activeTab === 'questions' && (
-            <QuestionBankView
-              candidate={candidate}
-              onLaunchCustomDrill={(qIds) => {
-                setShowCustomTestModal(true);
-              }}
-            />
+            <Suspense fallback={<div className="flex items-center justify-center py-20 bg-white rounded-2xl border border-black/10"><Loader2 className="w-7 h-7 animate-spin text-primary" /></div>}>
+              <QuestionBankView
+                candidate={candidate}
+                onLaunchCustomDrill={(qIds) => {
+                  setShowCustomTestModal(true);
+                }}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'materials' && (
@@ -4323,13 +4330,15 @@ export default function PortalDashboard() {
 
           {/* Prep Tracker Tab */}
           {activeTab === 'tracker' && (
-            <PortalPrepTrackerSection
-              candidate={candidate}
-              onSolvePortalMock={() => {
-                setActiveTab('overview');
-                window.scrollTo({ top: 400, behavior: 'smooth' });
-              }}
-            />
+            <Suspense fallback={<div className="flex items-center justify-center py-20 bg-white rounded-2xl border border-black/10"><Loader2 className="w-7 h-7 animate-spin text-primary" /></div>}>
+              <PortalPrepTrackerSection
+                candidate={candidate}
+                onSolvePortalMock={() => {
+                  setActiveTab('overview');
+                  window.scrollTo({ top: 400, behavior: 'smooth' });
+                }}
+              />
+            </Suspense>
           )}
 
         </div>
@@ -4553,18 +4562,22 @@ export default function PortalDashboard() {
       />
 
       {/* Student Custom Test Creator Modal */}
-      <CustomTestCreatorModal
-        isOpen={showCustomTestModal}
-        onClose={() => setShowCustomTestModal(false)}
-        candidate={candidate}
-        activeTestCount={activeTests.filter((t: any) => t.is_custom_practice).length}
-        onTestCreated={(testId) => {
-          if (candidate?.id) {
-            fetchDashboardData(candidate.program_ids || [], candidate.education_level, candidate.id);
-          }
-          setLocation('/portal/test/' + testId);
-        }}
-      />
+      {showCustomTestModal && (
+        <Suspense fallback={null}>
+          <CustomTestCreatorModal
+            isOpen={showCustomTestModal}
+            onClose={() => setShowCustomTestModal(false)}
+            candidate={candidate}
+            activeTestCount={activeTests.filter((t: any) => t.is_custom_practice).length}
+            onTestCreated={(testId) => {
+              if (candidate?.id) {
+                fetchDashboardData(candidate.program_ids || [], candidate.education_level, candidate.id);
+              }
+              setLocation('/portal/test/' + testId);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

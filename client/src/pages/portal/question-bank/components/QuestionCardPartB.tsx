@@ -176,6 +176,7 @@ export const QuestionCardPartB: React.FC<QuestionCardPartBProps> = ({
             alt="Design Studio Reference"
             className="max-h-[380px] max-w-full rounded-lg object-contain shadow-2xs"
             loading="lazy"
+            decoding="async"
           />
         </div>
       )}
