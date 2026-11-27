@@ -167,3 +167,54 @@ export function detectCsvFormat(headers: string[]): 'v2_master' | 'v2_studio' | 
   }
   return 'v1_legacy';
 }
+
+export type ProgramLevelTarget = 'bachelors' | 'masters' | 'both';
+export type CurrentAffairsPolicy = 'exclude' | 'cap_1' | 'cap_2' | 'allow';
+
+export function isCurrentAffairsQuestion(q: {
+  question_category?: string | null;
+  external_id?: string | null;
+  context_card?: string | null;
+  pyq_tag?: string | null;
+}): boolean {
+  if (q.question_category === 'CURRENT_AFFAIRS') return true;
+  const ext = (q.external_id || '').trim().toUpperCase();
+  if (ext.startsWith('CA-')) return true;
+  const ctx = (q.context_card || '').trim().toLowerCase();
+  if (ctx && ctx !== 'none') return true;
+  if ((q.pyq_tag || '').trim().toLowerCase() === 'current affairs') return true;
+  return false;
+}
+
+export function inferQuestionDegree(q: {
+  level?: string | null;
+  pyq_tag?: string | null;
+  external_id?: string | null;
+}): 'bachelors' | 'masters' | 'both' | 'unassigned' {
+  const lvl = (q.level || '').trim().toLowerCase();
+  if (lvl === 'both') return 'both';
+  if (lvl === 'b.des' || lvl === 'bdes' || lvl === 'uceed' || lvl === 'bachelors') return 'bachelors';
+  if (lvl === 'm.des' || lvl === 'mdes' || lvl === 'ceed' || lvl === 'masters') return 'masters';
+
+  const ext = (q.external_id || '').trim().toUpperCase();
+  if (/^(B\d+-Q|CA-B-)/.test(ext)) return 'bachelors';
+  if (/^(M\d+-Q|CA-M-)/.test(ext)) return 'masters';
+
+  const tag = (q.pyq_tag || '').toUpperCase();
+  if (/\bUCEED\b|\bB\.?DES\b/.test(tag)) return 'bachelors';
+  if (/\bCEED\b|\bM\.?DES\b/.test(tag)) return 'masters';
+
+  return 'unassigned';
+}
+
+export function matchesProgramTarget(
+  q: { level?: string | null; pyq_tag?: string | null; external_id?: string | null },
+  target: ProgramLevelTarget,
+  strictOnly: boolean = false
+): boolean {
+  if (target === 'both') return true;
+  const qDeg = inferQuestionDegree(q);
+  if (qDeg === 'both' || qDeg === target) return true;
+  if (qDeg === 'unassigned') return !strictOnly;
+  return false;
+}

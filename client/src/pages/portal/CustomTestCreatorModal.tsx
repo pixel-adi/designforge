@@ -9,6 +9,7 @@ import {
   Loader2, Filter, Layers, BrainCircuit, Shuffle, Compass
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { matchesProgramTarget, type ProgramLevelTarget } from "./question-bank/taxonomy";
 
 interface CustomTestCreatorModalProps {
   isOpen: boolean;
@@ -89,6 +90,10 @@ export default function CustomTestCreatorModal({
     setTestTitle(`Custom ${cat?.name || "Drill"} - ${dateStr}`);
   }, [selectedCategory]);
 
+  const candidateLevelTarget: ProgramLevelTarget =
+    candidate?.education_level === "masters" ? "masters" :
+    candidate?.education_level === "bachelors" ? "bachelors" : "both";
+
   // Query matching question availability count
   useEffect(() => {
     if (!isOpen) return;
@@ -98,7 +103,7 @@ export default function CustomTestCreatorModal({
       setCounting(true);
       try {
         const cat = CATEGORIES.find(c => c.id === selectedCategory);
-        let query = supabase.from("exam_questions").select("id", { count: "exact", head: true });
+        let query = supabase.from("exam_questions").select("id, level, pyq_tag, external_id");
 
         if (cat?.defaultPart === "A") query = query.eq("part", "A");
         else if (cat?.defaultPart === "B") query = query.eq("part", "B");
@@ -119,10 +124,11 @@ export default function CustomTestCreatorModal({
           query = query.contains("topics", [topicFilter.trim()]);
         }
 
-        const { count, error } = await query;
+        const { data, error } = await query.limit(500);
         if (isMounted) {
-          if (!error && count !== null) {
-            setAvailableCount(count);
+          if (!error && data) {
+            const levelSafe = data.filter(q => matchesProgramTarget(q, candidateLevelTarget, false));
+            setAvailableCount(levelSafe.length);
           } else {
             setAvailableCount(50); // Fallback estimate
           }
@@ -136,7 +142,7 @@ export default function CustomTestCreatorModal({
 
     fetchCount();
     return () => { isMounted = false; };
-  }, [isOpen, selectedCategory, examFocus, difficulty, topicFilter]);
+  }, [isOpen, selectedCategory, examFocus, difficulty, topicFilter, candidateLevelTarget]);
 
   const handleCreateTest = async () => {
     if (isLimitReached) {
@@ -157,8 +163,8 @@ export default function CustomTestCreatorModal({
     try {
       const cat = CATEGORIES.find(c => c.id === selectedCategory);
 
-      // 1. Fetch matching question IDs
-      let qQuery = supabase.from("exam_questions").select("id, part, type");
+      // 1. Fetch matching question IDs (filtered to candidate's degree level)
+      let qQuery = supabase.from("exam_questions").select("id, part, type, level, pyq_tag, external_id");
 
       if (cat?.defaultPart === "A") qQuery = qQuery.eq("part", "A");
       else if (cat?.defaultPart === "B") qQuery = qQuery.eq("part", "B");
@@ -175,14 +181,28 @@ export default function CustomTestCreatorModal({
         qQuery = qQuery.ilike("pyq_tag", `%${examFocus}%`);
       }
 
-      const { data: qData, error: qErr } = await qQuery.limit(Math.max(100, questionCount * 3));
+      let { data: qData, error: qErr } = await qQuery.limit(Math.max(200, questionCount * 5));
+      if (qErr && /column .* does not exist/i.test(qErr.message || "")) {
+        let fbQuery = supabase.from("exam_questions").select("id, part, type, pyq_tag");
+        if (cat?.defaultPart === "A") fbQuery = fbQuery.eq("part", "A");
+        else if (cat?.defaultPart === "B") fbQuery = fbQuery.eq("part", "B");
+        if (cat?.defaultTypes && cat.defaultTypes.length > 0) fbQuery = fbQuery.in("type", cat.defaultTypes);
+        if (difficulty !== "ALL") fbQuery = fbQuery.eq("difficulty", difficulty);
+        if (examFocus !== "ALL") fbQuery = fbQuery.ilike("pyq_tag", `%${examFocus}%`);
+        const fbRes = await fbQuery.limit(Math.max(200, questionCount * 5));
+        qData = fbRes.data as any;
+        qErr = fbRes.error;
+      }
       if (qErr) throw qErr;
 
-      let pickedQs = qData || [];
+      let pickedQs = (qData || []).filter(q => matchesProgramTarget(q, candidateLevelTarget, false));
       if (pickedQs.length === 0) {
-        // Fallback: pick any available questions
-        const { data: fallbackData } = await supabase.from("exam_questions").select("id, part, type").limit(questionCount);
-        pickedQs = fallbackData || [];
+        // Fallback: pick any level-safe available questions
+        const { data: fallbackData } = await supabase
+          .from("exam_questions")
+          .select("id, part, type, level, pyq_tag, external_id")
+          .limit(200);
+        pickedQs = (fallbackData || []).filter(q => matchesProgramTarget(q, candidateLevelTarget, false));
       }
 
       // Shuffle and slice to desired count

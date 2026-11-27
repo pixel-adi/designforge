@@ -9,6 +9,15 @@ import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { sanitizeHtml, cleanPlainText } from "@/lib/sanitize";
 import BulkExamUploadModal from "./BulkExamUploadModal";
+import {
+  CATEGORY_OPTIONS,
+  STREAM_OPTIONS,
+  inferQuestionDegree,
+  matchesProgramTarget,
+  isCurrentAffairsQuestion,
+  type ProgramLevelTarget,
+  type CurrentAffairsPolicy,
+} from "@/pages/portal/question-bank/taxonomy";
 
 const TEMPLATES = [
   // Full Length Mocks
@@ -131,11 +140,14 @@ export default function AdminExamTests() {
   const [selectedExamKey, setSelectedExamKey] = useState<string>("CEED");
   const [selectedFormatKey, setSelectedFormatKey] = useState<string>("full_length");
 
-  // Quick Gen Modal State with PYQ & Exam Tag
+  // Quick Gen Modal State with Level Isolation, PYQ & Current Affairs Policy
   const [quickGenOpen, setQuickGenOpen] = useState(false);
   const [quickGenDiff, setQuickGenDiff] = useState("Medium");
   const [quickGenSource, setQuickGenSource] = useState<"all" | "pyq_only">("all");
   const [quickGenExamTag, setQuickGenExamTag] = useState<string>("ALL");
+  const [quickGenLevel, setQuickGenLevel] = useState<ProgramLevelTarget>("bachelors");
+  const [quickGenStrictLevel, setQuickGenStrictLevel] = useState<boolean>(false);
+  const [quickGenCaPolicy, setQuickGenCaPolicy] = useState<CurrentAffairsPolicy>("cap_1");
 
   // Bulk Upload Exam Paper Modal State
   const [bulkUploadOpen, setBulkUploadOpen] = useState(false);
@@ -241,7 +253,12 @@ export default function AdminExamTests() {
   const [pickerTopicFilter, setPickerTopicFilter] = useState<string>("");
   const [pickerPyqOnly, setPickerPyqOnly] = useState<boolean>(false);
   const [pickerExamTagFilter, setPickerExamTagFilter] = useState<string>("ALL");
+  const [pickerLevelFilter, setPickerLevelFilter] = useState<ProgramLevelTarget>("bachelors");
+  const [pickerStrictLevel, setPickerStrictLevel] = useState<boolean>(false);
+  const [pickerCategoryFilter, setPickerCategoryFilter] = useState<string>("ALL");
+  const [pickerStreamFilter, setPickerStreamFilter] = useState<string>("ALL");
   const [autoDifficulty, setAutoDifficulty] = useState<string>("ALL");
+  const [autoCaPolicy, setAutoCaPolicy] = useState<CurrentAffairsPolicy>("cap_1");
 
   // Replacement specific
   const [replacingQuestionId, setReplacingQuestionId] = useState<string | null>(null);
@@ -513,6 +530,62 @@ export default function AdminExamTests() {
     setQuestionsBank(filtered);
   };
 
+  // Shared helper: pick questions prioritizing explicit degree match + controlled Current Affairs quota
+  const pickQuestionsWithLevelAndCa = (
+    pool: any[],
+    requiredCount: number,
+    levelTarget: ProgramLevelTarget,
+    strictLevel: boolean,
+    caPolicy: CurrentAffairsPolicy,
+    isPyqOnly: boolean
+  ) => {
+    // 1. Degree / Level isolation (strictly excludes opposite degree)
+    const levelFiltered = pool.filter(q => matchesProgramTarget(q, levelTarget, strictLevel));
+
+    // Helper: shuffle within exact-degree vs unassigned so exact degree always takes priority
+    const prioritizeDegreeAndShuffle = (items: any[]) => {
+      const exact: any[] = [];
+      const unassigned: any[] = [];
+      items.forEach(q => {
+        const deg = inferQuestionDegree(q);
+        if (levelTarget !== 'both' && (deg === levelTarget || deg === 'both')) exact.push(q);
+        else unassigned.push(q);
+      });
+      exact.sort(() => 0.5 - Math.random());
+      unassigned.sort(() => 0.5 - Math.random());
+      return [...exact, ...unassigned];
+    };
+
+    const effectiveCaPolicy: CurrentAffairsPolicy = isPyqOnly ? 'exclude' : caPolicy;
+
+    if (effectiveCaPolicy === 'exclude') {
+      const nonCa = prioritizeDegreeAndShuffle(levelFiltered.filter(q => !isCurrentAffairsQuestion(q)));
+      return nonCa.slice(0, requiredCount);
+    }
+
+    if (effectiveCaPolicy === 'cap_1' || effectiveCaPolicy === 'cap_2') {
+      const maxCa = effectiveCaPolicy === 'cap_1' ? 1 : 2;
+      const caPool = prioritizeDegreeAndShuffle(levelFiltered.filter(q => isCurrentAffairsQuestion(q)));
+      const nonCaPool = prioritizeDegreeAndShuffle(levelFiltered.filter(q => !isCurrentAffairsQuestion(q)));
+
+      const pickedCa = caPool.slice(0, Math.min(maxCa, requiredCount));
+      const remaining = requiredCount - pickedCa.length;
+      const pickedNonCa = nonCaPool.slice(0, remaining);
+      const combined = [...pickedNonCa, ...pickedCa];
+
+      // If still short, fill from any leftover CA pool
+      if (combined.length < requiredCount) {
+        const usedIds = new Set(combined.map(c => c.id));
+        const extraCa = caPool.filter(c => !usedIds.has(c.id)).slice(0, requiredCount - combined.length);
+        return [...combined, ...extraCa];
+      }
+      return combined;
+    }
+
+    // 'allow' — no CA cap
+    return prioritizeDegreeAndShuffle(levelFiltered).slice(0, requiredCount);
+  };
+
   // -----------------------------------------------------
   // AUTO GENERATE LOGIC (Used from Dashboard & Builder)
   // -----------------------------------------------------
@@ -520,11 +593,17 @@ export default function AdminExamTests() {
     template: any, 
     targetDifficulty: string = "ALL", 
     isPyqOnly: boolean = false, 
-    examTag: string = "ALL"
+    examTag: string = "ALL",
+    levelTarget?: ProgramLevelTarget,
+    strictLevel: boolean = false,
+    caPolicy?: CurrentAffairsPolicy
   ) => {
     setLoading(true);
     let newSelectedQs: any[] = [];
     let allMet = true;
+
+    const resolvedLevel: ProgramLevelTarget = levelTarget || (template.programFormat === 'masters' ? 'masters' : template.programFormat === 'both' ? 'both' : 'bachelors');
+    const resolvedCaPolicy: CurrentAffairsPolicy = caPolicy || (isPyqOnly ? 'exclude' : (resolvedLevel === 'bachelors' ? 'cap_1' : 'exclude'));
 
     const usedIds = await getOtherTestsQuestionIds();
 
@@ -562,9 +641,17 @@ export default function AdminExamTests() {
         // Prevent selecting duplicate questions within the same test
         available = available.filter(q => !newSelectedQs.some(ns => ns.id === q.id));
 
-        // Shuffle
-        const shuffled = available.sort(() => 0.5 - Math.random());
-        const picked = shuffled.slice(0, requiredCount as number);
+        // 4. Degree/Level isolation + Current Affairs cap (applied per slot, CA mainly on Part B)
+        const slotCaPolicy: CurrentAffairsPolicy = sec.part === 'B' ? resolvedCaPolicy : (resolvedCaPolicy === 'allow' ? 'allow' : 'exclude');
+        const picked = pickQuestionsWithLevelAndCa(
+          available,
+          requiredCount as number,
+          resolvedLevel,
+          strictLevel,
+          slotCaPolicy,
+          isPyqOnly
+        );
+
         if (picked.length < (requiredCount as number)) {
           allMet = false;
         }
@@ -623,7 +710,15 @@ export default function AdminExamTests() {
 
   const handleQuickGenConfirm = () => {
     setQuickGenOpen(false);
-    performAutoGenerate(selectedTemplate, quickGenDiff, quickGenSource === "pyq_only", quickGenExamTag);
+    performAutoGenerate(
+      selectedTemplate,
+      quickGenDiff,
+      quickGenSource === "pyq_only",
+      quickGenExamTag,
+      quickGenLevel,
+      quickGenStrictLevel,
+      quickGenCaPolicy
+    );
   };
 
   // -----------------------------------------------------
@@ -634,6 +729,12 @@ export default function AdminExamTests() {
     setPickerSection(section);
     setSearchQuery("");
     setPickerTypeFilter("ALL");
+    const defaultLvl = (programFormat === 'masters' ? 'masters' : programFormat === 'both' ? 'both' : 'bachelors') as ProgramLevelTarget;
+    setPickerLevelFilter(defaultLvl);
+    setPickerStrictLevel(false);
+    setPickerCategoryFilter("ALL");
+    setPickerStreamFilter("ALL");
+    setAutoCaPolicy(defaultLvl === 'bachelors' ? 'cap_1' : 'exclude');
     loadQuestionBank(section.part);
     setPickerOpen(true);
   };
@@ -644,6 +745,11 @@ export default function AdminExamTests() {
     setPickerSection(section);
     setSearchQuery("");
     setPickerTypeFilter(questionToReplace.type); // lock to the type we are replacing
+    const defaultLvl = (programFormat === 'masters' ? 'masters' : programFormat === 'both' ? 'both' : 'bachelors') as ProgramLevelTarget;
+    setPickerLevelFilter(defaultLvl);
+    setPickerStrictLevel(false);
+    setPickerCategoryFilter("ALL");
+    setPickerStreamFilter("ALL");
     loadQuestionBank(questionToReplace.part);
     setPickerOpen(true);
   };
@@ -680,7 +786,16 @@ export default function AdminExamTests() {
         available = available.filter(q => q.difficulty === autoDifficulty);
       }
       if (pickerPyqOnly) {
-        available = available.filter(q => !!q.pyq_tag);
+        available = available.filter(q => {
+          if (q.question_category && q.question_category !== 'PYQ') return false;
+          return Boolean(q.pyq_tag && q.pyq_tag.trim().length > 0);
+        });
+      }
+      if (pickerCategoryFilter !== "ALL") {
+        available = available.filter(q => (q.question_category || 'ORIGINAL') === pickerCategoryFilter);
+      }
+      if (pickerStreamFilter !== "ALL") {
+        available = available.filter(q => q.stream === pickerStreamFilter);
       }
       if (pickerExamTagFilter !== "ALL") {
         const tagUpper = pickerExamTagFilter.toUpperCase();
@@ -693,8 +808,15 @@ export default function AdminExamTests() {
       // Prevent selecting duplicate questions within the same test
       available = available.filter(q => !newSelectedQs.some(ns => ns.id === q.id));
 
-      const shuffled = available.sort(() => 0.5 - Math.random());
-      const picked = shuffled.slice(0, requiredCount as number);
+      const slotCaPolicy: CurrentAffairsPolicy = pickerSection.part === 'B' ? autoCaPolicy : (autoCaPolicy === 'allow' ? 'allow' : 'exclude');
+      const picked = pickQuestionsWithLevelAndCa(
+        available,
+        requiredCount as number,
+        pickerLevelFilter,
+        pickerStrictLevel,
+        slotCaPolicy,
+        pickerPyqOnly
+      );
       if (picked.length < (requiredCount as number)) allMet = false;
       newSelectedQs = [...newSelectedQs, ...picked];
     }
@@ -1233,11 +1355,16 @@ export default function AdminExamTests() {
                       setSelectedTemplate(t);
                       setTestCategory(t.category || "full_length");
                       
-                      // Auto set exam tag filter for quick gen modal
+                      // Auto set exam tag, level, and Current Affairs default for quick gen modal
                       if (selectedExamKey === 'CEED') setQuickGenExamTag('CEED');
                       else if (selectedExamKey === 'UCEED') setQuickGenExamTag('UCEED');
                       else if (selectedExamKey.startsWith('NID')) setQuickGenExamTag('NID');
                       else setQuickGenExamTag('ALL');
+
+                      const targetFmt = (t.programFormat === 'masters' ? 'masters' : t.programFormat === 'both' ? 'both' : 'bachelors') as ProgramLevelTarget;
+                      setQuickGenLevel(targetFmt);
+                      setQuickGenStrictLevel(false);
+                      setQuickGenCaPolicy(targetFmt === 'bachelors' ? 'cap_1' : 'exclude');
                       
                       setQuickGenOpen(true);
                     }}
@@ -1477,6 +1604,55 @@ export default function AdminExamTests() {
                 <option value="UCEED">UCEED Questions Only</option>
               </select>
             </div>
+
+            {/* 4. Degree / Level Pool Isolation */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-bold text-foreground/70 mb-1.5 block">
+                  Target Level Pool
+                </Label>
+                <select
+                  className="w-full h-10 border border-black/10 rounded-xl px-3 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={quickGenLevel}
+                  onChange={e => setQuickGenLevel(e.target.value as ProgramLevelTarget)}
+                >
+                  <option value="bachelors">B.Des / UCEED (Bachelors)</option>
+                  <option value="masters">M.Des / CEED (Masters)</option>
+                  <option value="both">All Levels (Unrestricted)</option>
+                </select>
+              </div>
+
+              <div>
+                <Label className="text-xs font-bold text-foreground/70 mb-1.5 block">
+                  Current Affairs (Part B)
+                </Label>
+                <select
+                  className="w-full h-10 border border-black/10 rounded-xl px-3 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50"
+                  value={quickGenSource === "pyq_only" ? "exclude" : quickGenCaPolicy}
+                  disabled={quickGenSource === "pyq_only"}
+                  onChange={e => setQuickGenCaPolicy(e.target.value as CurrentAffairsPolicy)}
+                >
+                  <option value="cap_1">Include 1 (Recommended for B.Des)</option>
+                  <option value="cap_2">Include up to 2</option>
+                  <option value="exclude">Exclude Current Affairs</option>
+                  <option value="allow">Allow Any</option>
+                </select>
+              </div>
+            </div>
+
+            {quickGenLevel !== 'both' && (
+              <label className="flex items-center gap-2 text-xs text-foreground/75 cursor-pointer bg-amber-50/60 border border-amber-200/70 rounded-xl px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={quickGenStrictLevel}
+                  onChange={e => setQuickGenStrictLevel(e.target.checked)}
+                  className="accent-primary rounded"
+                />
+                <span>
+                  <strong>Strict level only</strong> — exclude unassigned legacy questions (opposite degree is always excluded).
+                </span>
+              </label>
+            )}
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">
@@ -2117,6 +2293,9 @@ export default function AdminExamTests() {
     const filteredBank = questionsBank.filter(q => {
       if (pickerTypeFilter !== "ALL" && q.type !== pickerTypeFilter) return false;
       if (pickerDiffFilter !== "ALL" && q.difficulty !== pickerDiffFilter) return false;
+      if (!matchesProgramTarget(q, pickerLevelFilter, pickerStrictLevel)) return false;
+      if (pickerCategoryFilter !== "ALL" && (q.question_category || 'ORIGINAL') !== pickerCategoryFilter) return false;
+      if (pickerStreamFilter !== "ALL" && q.stream !== pickerStreamFilter) return false;
       if (pickerTopicFilter && !q.topics?.some((t: any) => t.toLowerCase().includes(pickerTopicFilter.toLowerCase()))) return false;
       if (pickerPyqOnly && (!q.pyq_tag || (q.question_category && q.question_category !== 'PYQ'))) return false;
       if (pickerExamTagFilter !== "ALL") {
@@ -2131,7 +2310,9 @@ export default function AdminExamTests() {
         const contentMatch = q.content_text?.toLowerCase().includes(queryLower);
         const topicMatch = q.topics?.some((t: any) => t.toLowerCase().includes(queryLower));
         const pyqMatch = (q.pyq_tag || '').toLowerCase().includes(queryLower);
-        if (!contentMatch && !topicMatch && !pyqMatch) return false;
+        const extMatch = (q.external_id || '').toLowerCase().includes(queryLower);
+        const streamMatch = (q.stream || '').toLowerCase().includes(queryLower);
+        if (!contentMatch && !topicMatch && !pyqMatch && !extMatch && !streamMatch) return false;
       }
       return true;
     });
@@ -2179,8 +2360,41 @@ export default function AdminExamTests() {
                 )}
               </div>
 
-              {/* Search, Exam Tag, Difficulty, PYQ & Auto-Fill */}
-              <div className="flex flex-wrap items-center gap-2.5">
+              {/* Search, Level, Category, Stream, Exam Tag, Difficulty, PYQ & Auto-Fill */}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className="h-9 text-xs border border-blue-200 bg-blue-50/70 text-blue-900 rounded-lg px-2.5 font-bold outline-none shadow-xs"
+                  value={pickerLevelFilter}
+                  onChange={(e) => setPickerLevelFilter(e.target.value as ProgramLevelTarget)}
+                  title="Isolate question pool by degree level"
+                >
+                  <option value="bachelors">B.Des / UCEED Pool</option>
+                  <option value="masters">M.Des / CEED Pool</option>
+                  <option value="both">All Levels</option>
+                </select>
+
+                <select
+                  className="h-9 text-xs border border-black/10 rounded-lg px-2.5 bg-white font-medium outline-none shadow-xs"
+                  value={pickerCategoryFilter}
+                  onChange={(e) => setPickerCategoryFilter(e.target.value)}
+                >
+                  <option value="ALL">All Categories</option>
+                  {CATEGORY_OPTIONS.map(c => (
+                    <option key={c.id} value={c.id}>{c.shortLabel}</option>
+                  ))}
+                </select>
+
+                <select
+                  className="h-9 text-xs border border-black/10 rounded-lg px-2.5 bg-white font-medium outline-none shadow-xs max-w-[150px]"
+                  value={pickerStreamFilter}
+                  onChange={(e) => setPickerStreamFilter(e.target.value)}
+                >
+                  <option value="ALL">All Streams</option>
+                  {STREAM_OPTIONS.map(s => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+
                 <select 
                   className="h-9 text-xs border border-black/10 rounded-lg px-2.5 bg-white font-medium outline-none shadow-xs"
                   value={pickerExamTagFilter}
@@ -2221,15 +2435,29 @@ export default function AdminExamTests() {
                 />
 
                 {!replacingQuestionId && (
-                  <div className="flex items-center border border-black/10 rounded-lg bg-white px-2 h-9 shadow-xs">
-                    <span className="text-[11px] text-foreground/50 mr-1.5 font-medium">Auto-Fill:</span>
-                    <select className="text-xs bg-transparent outline-none pr-1 font-semibold text-[#262626]" value={autoDifficulty} onChange={(e) => setAutoDifficulty(e.target.value)}>
+                  <div className="flex items-center border border-black/10 rounded-lg bg-white px-2 h-9 shadow-xs gap-1.5">
+                    <span className="text-[11px] text-foreground/50 font-medium">Auto-Fill:</span>
+                    <select className="text-xs bg-transparent outline-none font-semibold text-[#262626]" value={autoDifficulty} onChange={(e) => setAutoDifficulty(e.target.value)}>
                       <option value="ALL">Any Diff</option>
                       <option value="Low">Low Diff</option>
                       <option value="Medium">Medium Diff</option>
                       <option value="High">High Diff</option>
                     </select>
-                    <Button variant="outline" size="sm" onClick={autoFillSectionFromPicker} className="h-6 ml-1.5 text-[11px] px-2.5 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20">Fill</Button>
+                    {pickerSection?.part === 'B' && (
+                      <select
+                        className="text-xs bg-orange-50 text-orange-800 rounded px-1.5 py-0.5 outline-none font-semibold border border-orange-200"
+                        value={pickerPyqOnly ? 'exclude' : autoCaPolicy}
+                        disabled={pickerPyqOnly}
+                        onChange={(e) => setAutoCaPolicy(e.target.value as CurrentAffairsPolicy)}
+                        title="Current Affairs inclusion in Auto-Fill"
+                      >
+                        <option value="cap_1">+1 CA</option>
+                        <option value="cap_2">+2 CA</option>
+                        <option value="exclude">No CA</option>
+                        <option value="allow">Any CA</option>
+                      </select>
+                    )}
+                    <Button variant="outline" size="sm" onClick={autoFillSectionFromPicker} className="h-6 text-[11px] px-2.5 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20">Fill</Button>
                   </div>
                 )}
 
@@ -2295,8 +2523,13 @@ export default function AdminExamTests() {
                             </span>
                           </td>
                           <td className="p-4">
-                            <div className="flex flex-col gap-1.5">
-                              {q.pyq_tag && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-100 px-2 py-0.5 rounded w-fit">{q.pyq_tag}</span>}
+                            <div className="flex flex-col gap-1">
+                              <div className="flex flex-wrap gap-1">
+                                {q.level && <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">{q.level}</span>}
+                                {isCurrentAffairsQuestion(q) && <span className="text-[10px] font-bold text-orange-700 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded">CA</span>}
+                                {q.pyq_tag && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-100 px-2 py-0.5 rounded w-fit">{q.pyq_tag}</span>}
+                              </div>
+                              {q.stream && <span className="text-[10px] text-emerald-700 font-semibold truncate w-36" title={q.stream}>{q.stream}</span>}
                               {q.topics && q.topics.length > 0 && <span className="text-[10px] text-foreground/60 font-medium truncate w-36" title={q.topics.join(', ')}>{q.topics[0]}...</span>}
                             </div>
                           </td>
