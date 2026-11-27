@@ -36,5 +36,12 @@ CREATE INDEX IF NOT EXISTS idx_exam_questions_category ON exam_questions(questio
 CREATE INDEX IF NOT EXISTS idx_exam_questions_context_card ON exam_questions(context_card);
 CREATE INDEX IF NOT EXISTS idx_exam_questions_focus_area ON exam_questions USING GIN(focus_area);
 
+-- Trigram GIN indexes for sub-5ms ILIKE search across 5,200+ questions
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS idx_exam_questions_content_trgm ON exam_questions USING GIN(content_text gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_exam_questions_stream_trgm ON exam_questions USING GIN(stream gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_exam_questions_topic_trgm ON exam_questions USING GIN(topic gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_exam_questions_pyq_tag_trgm ON exam_questions USING GIN(pyq_tag gin_trgm_ops);
+
 -- Refresh PostgREST schema cache
 NOTIFY pgrst, 'reload schema';

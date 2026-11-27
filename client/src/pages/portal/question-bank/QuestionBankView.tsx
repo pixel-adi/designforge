@@ -59,7 +59,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearchQuery(filters.searchQuery);
-    }, 250);
+    }, 180);
     return () => clearTimeout(timer);
   }, [filters.searchQuery]);
 
@@ -186,7 +186,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   // Load exact exam counts in background and cache with 12h freshness window
   useEffect(() => {
     try {
-      const cachedRaw = localStorage.getItem('df_exam_counts_v2') || sessionStorage.getItem('df_exam_counts_v2');
+      const cachedRaw = localStorage.getItem('df_exam_counts_v3') || sessionStorage.getItem('df_exam_counts_v3');
       if (cachedRaw) {
         const cached = JSON.parse(cachedRaw);
         if (cached && typeof cached.counts === 'object' && Date.now() - (cached.timestamp || 0) < 12 * 60 * 60 * 1000) {
@@ -211,7 +211,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         ]);
 
         const counts = {
-          all: allCount || 5098,
+          all: allCount || 5198,
           ceed: ceedCount || 1290,
           uceed: uceedCount || 721,
           nid: nidCount || 125,
@@ -219,8 +219,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         setExamCounts(counts);
         try {
           const payload = JSON.stringify({ counts, timestamp: Date.now() });
-          localStorage.setItem('df_exam_counts_v2', payload);
-          sessionStorage.setItem('df_exam_counts_v2', payload);
+          localStorage.setItem('df_exam_counts_v3', payload);
+          sessionStorage.setItem('df_exam_counts_v3', payload);
         } catch (e) {}
       } catch (err) {
         console.warn('Could not load live exam counts:', err);
@@ -303,10 +303,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         query = query.or('pyq_tag.ilike.%Focus%,pyq_tag.ilike.%Designforge%');
       }
 
-      // 5. Debounced Search query filter
-      if (debouncedSearchQuery.trim()) {
-        const term = debouncedSearchQuery.trim();
-        query = query.or(`content_text.ilike.%${term}%,pyq_tag.ilike.%${term}%`);
+      // 5. Debounced Search query filter (searches across prompt, PYQ tag, topic, stream, external_id & context card)
+      const cleanSearchTerm = debouncedSearchQuery.trim().replace(/^#+/, '').replace(/[,()]/g, ' ').trim();
+      if (cleanSearchTerm) {
+        query = query.or(
+          `content_text.ilike.%${cleanSearchTerm}%,pyq_tag.ilike.%${cleanSearchTerm}%,topic.ilike.%${cleanSearchTerm}%,stream.ilike.%${cleanSearchTerm}%,external_id.ilike.%${cleanSearchTerm}%,context_card.ilike.%${cleanSearchTerm}%`
+        );
       }
 
       // 6. Topic Domain filter
@@ -352,7 +354,26 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         }
       }
 
-      const { data, count, error } = await query.range(from, to);
+      let { data, count, error } = await query.range(from, to);
+
+      // Graceful fallback if V2 columns aren't migrated yet on the target DB
+      if (error && cleanSearchTerm && /column .* does not exist/i.test(error.message || '')) {
+        let fbQuery = supabase
+          .from('exam_questions')
+          .select(
+            '*, exam_options(id, question_id, is_correct, content_text, media_url)',
+            needsExactCount ? { count: 'exact' } : undefined
+          )
+          .order('created_at', { ascending: false })
+          .or(`content_text.ilike.%${cleanSearchTerm}%,pyq_tag.ilike.%${cleanSearchTerm}%`);
+        if (filters.part !== 'all') fbQuery = fbQuery.eq('part', filters.part);
+        if (filters.type !== 'all') fbQuery = fbQuery.eq('type', filters.type);
+        if (filters.difficulty !== 'all') fbQuery = fbQuery.eq('difficulty', filters.difficulty);
+        const fbRes = await fbQuery.range(from, to);
+        data = fbRes.data;
+        count = fbRes.count;
+        error = fbRes.error;
+      }
 
       if (requestId !== fetchRequestIdRef.current) return;
 
@@ -361,17 +382,21 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       }
 
       const items = (data || []) as (QuestionItem & { exam_options?: QuestionOption[] })[];
+      const hasActiveSearchOrFilter =
+        Boolean(cleanSearchTerm) ||
+        filters.exam !== 'all' ||
+        filters.part !== 'all' ||
+        filters.type !== 'all' ||
+        filters.difficulty !== 'all' ||
+        filters.domain !== 'all' ||
+        (filters.level && filters.level !== 'all') ||
+        (filters.stream && filters.stream !== 'all') ||
+        (filters.category && filters.category !== 'all') ||
+        filters.practiceStatus !== 'all';
 
-      if (items.length === 0 && (!data || data.length === 0) && (count === 0 || count === null)) {
-        // Fallback to MOCK_QUESTIONS only if completely empty / offline
-        let filteredMocks = [...MOCK_QUESTIONS];
-        if (filters.part !== 'all') filteredMocks = filteredMocks.filter(m => m.part === filters.part);
-        if (filters.type !== 'all') filteredMocks = filteredMocks.filter(m => m.type === filters.type);
-        if (filters.difficulty !== 'all') filteredMocks = filteredMocks.filter(m => m.difficulty === filters.difficulty);
-        if (filters.exam === 'nid') filteredMocks = filteredMocks.filter(m => (m.pyq_tag || '').includes('NID'));
-        if (filters.exam === 'uceed') filteredMocks = filteredMocks.filter(m => (m.pyq_tag || '').includes('UCEED'));
-        if (filters.exam === 'ceed') filteredMocks = filteredMocks.filter(m => (m.pyq_tag || '').includes('CEED'));
-
+      if (error && !hasActiveSearchOrFilter && items.length === 0) {
+        // Fallback to MOCK_QUESTIONS only if offline / DB error on unfiltered view
+        const filteredMocks = [...MOCK_QUESTIONS];
         setQuestions(filteredMocks.slice(from, to + 1));
         setTotalCount(filteredMocks.length);
         setOptionsMap(MOCK_OPTIONS);
@@ -461,8 +486,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         else if (filters.exam === 'pyq') nextQuery = nextQuery.not('pyq_tag', 'is', null);
         else if (filters.exam === 'focus') nextQuery = nextQuery.or('pyq_tag.ilike.%Focus%,pyq_tag.ilike.%Designforge%');
 
-        if (debouncedSearchQuery.trim()) {
-          nextQuery = nextQuery.or(`content_text.ilike.%${debouncedSearchQuery.trim()}%,pyq_tag.ilike.%${debouncedSearchQuery.trim()}%`);
+        const cleanNextTerm = debouncedSearchQuery.trim().replace(/^#+/, '').replace(/[,()]/g, ' ').trim();
+        if (cleanNextTerm) {
+          nextQuery = nextQuery.or(
+            `content_text.ilike.%${cleanNextTerm}%,pyq_tag.ilike.%${cleanNextTerm}%,topic.ilike.%${cleanNextTerm}%,stream.ilike.%${cleanNextTerm}%,external_id.ilike.%${cleanNextTerm}%,context_card.ilike.%${cleanNextTerm}%`
+          );
         }
 
         if (filters.domain !== 'all') {
@@ -584,6 +612,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   if (filters.domain !== 'all') activeFilterKeys.push('domain');
   if (filters.type !== 'all') activeFilterKeys.push('type');
   if (filters.difficulty !== 'all') activeFilterKeys.push('difficulty');
+  if (filters.level && filters.level !== 'all') activeFilterKeys.push('level');
+  if (filters.stream && filters.stream !== 'all') activeFilterKeys.push('stream');
+  if (filters.category && filters.category !== 'all') activeFilterKeys.push('category');
   if (filters.exam !== 'all') activeFilterKeys.push('exam');
   if (filters.practiceStatus !== 'all') activeFilterKeys.push('practiceStatus');
   if (filters.searchQuery.trim()) activeFilterKeys.push('searchQuery');
@@ -598,6 +629,18 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     tightestMessage = "Difficulty is the tightest one. Remove it to see what's available.";
     removeFilterAction = () => handleFilterChange('difficulty', 'all');
     removeFilterLabel = `Remove "${filters.difficulty} difficulty"`;
+  } else if (filters.stream && filters.stream !== 'all') {
+    tightestMessage = `Stream "${filters.stream}" is restricting results. Remove it to see more.`;
+    removeFilterAction = () => handleFilterChange('stream', 'all');
+    removeFilterLabel = `Remove "${filters.stream}"`;
+  } else if (filters.level && filters.level !== 'all') {
+    tightestMessage = `Level "${filters.level}" is restricting results. Remove it to see more.`;
+    removeFilterAction = () => handleFilterChange('level', 'all');
+    removeFilterLabel = `Remove "${filters.level}"`;
+  } else if (filters.category && filters.category !== 'all') {
+    tightestMessage = `Category "${filters.category}" is restricting results. Remove it to see all.`;
+    removeFilterAction = () => handleFilterChange('category', 'all');
+    removeFilterLabel = "Show all categories";
   } else if (filters.searchQuery.trim()) {
     tightestMessage = `No questions matched "${filters.searchQuery}". Remove it to see what's available.`;
     removeFilterAction = () => handleFilterChange('searchQuery', '');

@@ -23,10 +23,38 @@ export interface WeeklyRelease {
 
 export const PORTAL_RELEASES: WeeklyRelease[] = [
   {
+    version: 'v2.11.0',
+    weekLabel: 'Question Bank V2: Streams, Current Affairs & High-Speed Search',
+    releaseDate: 'Fri 27 Nov 2026',
+    isLatest: true,
+    items: [
+      {
+        type: 'feature',
+        title: 'Current Affairs Context-Card Prompts & Studio Drills',
+        description: 'Added dedicated support for Current Affairs design/explainer prompts (linked to Context Cards like ROAD and PLASTIC) and structured Studio Drills in the Question Bank, with 1-click quick filters right under the search bar.',
+      },
+      {
+        type: 'feature',
+        title: 'B.Des / M.Des Level & Stream Filtering',
+        description: 'Filter questions by Level (B.Des, M.Des, UCEED, CEED) and Design Stream (Communication Design, Information Design, Animation Film, Ceramic & Glass, Product Design, and more).',
+      },
+      {
+        type: 'improvement',
+        title: 'Deliverables, Best Approach & Evaluation Criteria on Part B Cards',
+        description: 'Part B studio cards now display expected deliverables ("Show"), what each prompt tests, step-by-step Best Approach strategies, dynamic Evaluation Criteria, and related PYQ references.',
+      },
+      {
+        type: 'improvement',
+        title: 'Faster, Smarter Question Bank Search',
+        description: 'Search now matches across question prompts, topics, streams, PYQ tags, question IDs, and context cards with faster response times, instant page caching, and zero-lag practice toggling.',
+      },
+    ],
+  },
+  {
     version: 'v2.10.0',
     weekLabel: 'Question Bank & Search Overhaul',
     releaseDate: 'Sun 15 Nov 2026',
-    isLatest: true,
+    isLatest: false,
     items: [
       {
         type: 'feature',

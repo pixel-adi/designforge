@@ -709,7 +709,7 @@ export const QuestionBankToolbar: React.FC<QuestionBankToolbarProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    onFilterChange('searchQuery', `#${query}`);
+                    onFilterChange('searchQuery', query.replace(/^#+/, ''));
                     setIsInputFocused(false);
                   }}
                   className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 transition-colors cursor-pointer"
@@ -791,6 +791,41 @@ export const QuestionBankToolbar: React.FC<QuestionBankToolbarProps> = ({
           <span className="text-neutral-400 font-semibold mr-0.5">Quick:</span>
           <button
             type="button"
+            onClick={() => onFilterChange('category', 'CURRENT_AFFAIRS')}
+            className="px-2.5 py-1 rounded-lg border border-orange-200 bg-orange-50/70 hover:bg-orange-100/70 text-orange-800 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Current Affairs
+          </button>
+          <button
+            type="button"
+            onClick={() => onFilterChange('category', 'DRILL')}
+            className="px-2.5 py-1 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100/70 text-purple-800 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Studio Drills
+          </button>
+          <button
+            type="button"
+            onClick={() => onFilterChange('category', 'PYQ')}
+            className="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-800 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            PYQs
+          </button>
+          <button
+            type="button"
+            onClick={() => onFilterChange('level', 'B.Des')}
+            className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            B.Des
+          </button>
+          <button
+            type="button"
+            onClick={() => onFilterChange('level', 'M.Des')}
+            className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            M.Des
+          </button>
+          <button
+            type="button"
             onClick={() => onFilterChange('part', 'B')}
             className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition-colors cursor-pointer"
           >
@@ -798,31 +833,10 @@ export const QuestionBankToolbar: React.FC<QuestionBankToolbarProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onFilterChange('type', 'SUBJECTIVE')}
-            className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition-colors cursor-pointer"
-          >
-            Drawing
-          </button>
-          <button
-            type="button"
             onClick={() => onFilterChange('practiceStatus', 'unattempted')}
             className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition-colors cursor-pointer"
           >
             Unattempted
-          </button>
-          <button
-            type="button"
-            onClick={() => onFilterChange('domain', 'spatial')}
-            className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition-colors cursor-pointer"
-          >
-            Visual & Spatial
-          </button>
-          <button
-            type="button"
-            onClick={() => onFilterChange('searchQuery', 'isometric')}
-            className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-medium transition-colors cursor-pointer"
-          >
-            Recent: "isometric"
           </button>
         </div>
       )}
