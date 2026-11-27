@@ -69,9 +69,9 @@ export function resolvePartBMaxMarks(q: any, test?: any, awardedMarks?: number |
 
   // Never display/compute a max mark lower than the actual evaluated score
   if (numericAwarded > resolved) {
-    const standardBrackets = [20, 25, 30, 35, 40, 50, 60, 75, 100];
+    const standardBrackets = [20, 25, 50, 75, 100];
     const matchedBracket = standardBrackets.find(b => b >= numericAwarded);
-    resolved = matchedBracket ?? Math.ceil(numericAwarded / 5) * 5;
+    resolved = matchedBracket ?? Math.ceil(numericAwarded / 10) * 10;
   }
 
   return resolved;

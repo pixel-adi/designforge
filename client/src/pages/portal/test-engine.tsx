@@ -3477,7 +3477,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
                               <span>Allotted Marks:</span>
                               <span className="text-base font-extrabold">
                                 {currentResponse?.marksAwarded !== undefined && currentResponse?.marksAwarded !== null
-                                  ? `${formatScore(currentResponse.marksAwarded)} / ${resolvePartBMaxMarks(currentQ, engineData?.test)}`
+                                  ? `${formatScore(currentResponse.marksAwarded)} / ${resolvePartBMaxMarks(currentQ, engineData?.test, currentResponse.marksAwarded)}`
                                   : `Pending / ${resolvePartBMaxMarks(currentQ, engineData?.test)}`}
                               </span>
                             </div>
@@ -3499,7 +3499,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
                                 { key: 'representation', label: 'Representation' },
                               ].map(criterion => {
                                 const score = currentResponse.rubricMarks?.[criterion.key];
-                                const partBMax = resolvePartBMaxMarks(currentQ, engineData?.test);
+                                const partBMax = resolvePartBMaxMarks(currentQ, engineData?.test, currentResponse?.marksAwarded);
                                 const maxPerCrit = (partBMax / 5).toFixed(1).replace(/\.0$/, '');
                                 return (
                                   <div key={criterion.key} className="bg-white border border-emerald-200/80 p-3 rounded-xl text-center shadow-2xs">

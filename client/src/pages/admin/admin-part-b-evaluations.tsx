@@ -1117,18 +1117,19 @@ export default function AdminPartBEvaluations() {
         ...q,
         marks: marksMap.get(q.id) != null && Number(marksMap.get(q.id)) > 0 
           ? Number(marksMap.get(q.id)) 
-          : (q.marks != null && Number(q.marks) > 0 ? Number(q.marks) : resolvePartBMaxMarks(q, attempt.exam_tests))
+          : (q.marks != null && Number(q.marks) > 0 ? Number(q.marks) : null)
       }));
       
       // Sort questions so it's consistent
       partBQs.sort((a, b) => a.id.localeCompare(b.id));
-      setQuestions(partBQs);
       
       const { data: rData } = await supabase.from('exam_responses').select('*').eq('attempt_id', attempt.id).in('question_id', partBQs.map(q => q.id));
       const awardedByQ = new Map((rData || []).map((r: any) => [r.question_id, r.marks_awarded]));
       const reconciledPartBQs = partBQs.map((q: any) => ({
         ...q,
-        marks: resolvePartBMaxMarks(q, attempt.exam_tests, awardedByQ.get(q.id))
+        marks: q.marks != null
+          ? resolvePartBMaxMarks(q, attempt.exam_tests, awardedByQ.get(q.id))
+          : null
       }));
       setQuestions(reconciledPartBQs);
       
@@ -2425,6 +2426,13 @@ export default function AdminPartBEvaluations() {
 
   if (currentQ?.marks && typeof currentQ.marks === 'number' && currentQ.marks > 0) {
     maxMarksPerQ = currentQ.marks;
+  }
+  const currentAwardedVal =
+    evalForm.marks_awarded !== "" && !isNaN(parseFloat(evalForm.marks_awarded))
+      ? parseFloat(evalForm.marks_awarded)
+      : (currentResponse?.marks_awarded != null ? Number(currentResponse.marks_awarded) : 0);
+  if (currentAwardedVal > maxMarksPerQ) {
+    maxMarksPerQ = resolvePartBMaxMarks({ marks: maxMarksPerQ }, evaluatingAttempt?.exam_tests, currentAwardedVal);
   }
   
   // Find current marks sum for the confirmation modal
