@@ -29,6 +29,9 @@ const DEFAULT_FILTERS: QuestionBankFilters = {
   type: 'all',
   difficulty: 'all',
   domain: 'all',
+  level: 'all',
+  stream: 'all',
+  category: 'all',
   practiceStatus: 'all',
   searchQuery: '',
 };
@@ -46,7 +49,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const [filters, setFilters] = useState<QuestionBankFilters>(() => {
     try {
       const saved = sessionStorage.getItem(`df_qb_filters_${candidateId}`);
-      if (saved) return JSON.parse(saved);
+      if (saved) return { ...DEFAULT_FILTERS, ...JSON.parse(saved) };
     } catch (e) {}
     return DEFAULT_FILTERS;
   });
@@ -227,7 +230,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   }, []);
 
   // Compute unique Cache Key
-  const cacheKey = `${filters.exam}_${filters.part}_${filters.type}_${filters.difficulty}_${filters.domain}_${filters.practiceStatus}_${debouncedSearchQuery}_${currentPage}`;
+  const cacheKey = `${filters.exam}_${filters.part}_${filters.type}_${filters.difficulty}_${filters.domain}_${filters.level || 'all'}_${filters.stream || 'all'}_${filters.category || 'all'}_${filters.practiceStatus}_${debouncedSearchQuery}_${currentPage}`;
 
   // True Server-Side Query with 0ms In-Memory Cache
   const fetchQuestions = useCallback(async () => {
@@ -247,7 +250,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       const from = (currentPage - 1) * QUESTIONS_PER_PAGE;
       const to = from + QUESTIONS_PER_PAGE - 1;
 
-      const filterSignature = `${filters.exam}_${filters.part}_${filters.type}_${filters.difficulty}_${filters.domain}_${filters.practiceStatus}_${debouncedSearchQuery}`;
+      const filterSignature = `${filters.exam}_${filters.part}_${filters.type}_${filters.difficulty}_${filters.domain}_${filters.level || 'all'}_${filters.stream || 'all'}_${filters.category || 'all'}_${filters.practiceStatus}_${debouncedSearchQuery}`;
       const cachedFilterCount = filterCountsCacheRef.current.get(filterSignature);
       const needsExactCount = cachedFilterCount === undefined || currentPage === 1;
 
@@ -272,6 +275,17 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       // 3. Difficulty filter
       if (filters.difficulty !== 'all') {
         query = query.eq('difficulty', filters.difficulty);
+      }
+
+      // 3b. Level, Stream & Category filters (only sent when explicitly selected)
+      if (filters.level && filters.level !== 'all') {
+        query = query.eq('level', filters.level);
+      }
+      if (filters.stream && filters.stream !== 'all') {
+        query = query.eq('stream', filters.stream);
+      }
+      if (filters.category && filters.category !== 'all') {
+        query = query.eq('question_category', filters.category);
       }
 
       // 4. Exam filter
@@ -401,6 +415,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     filters.difficulty, 
     filters.exam, 
     filters.domain, 
+    filters.level,
+    filters.stream,
+    filters.category,
     filters.practiceStatus,
     debouncedSearchQuery,
     practicedMap,
@@ -419,7 +436,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   useEffect(() => {
     if (currentPage >= totalPages || loading) return;
     const nextPage = currentPage + 1;
-    const nextCacheKey = `${filters.exam}_${filters.part}_${filters.type}_${filters.difficulty}_${filters.domain}_${filters.practiceStatus}_${debouncedSearchQuery}_${nextPage}`;
+    const nextCacheKey = `${filters.exam}_${filters.part}_${filters.type}_${filters.difficulty}_${filters.domain}_${filters.level || 'all'}_${filters.stream || 'all'}_${filters.category || 'all'}_${filters.practiceStatus}_${debouncedSearchQuery}_${nextPage}`;
     if (queryCacheRef.current.has(nextCacheKey)) return;
 
     const idleTimer = setTimeout(async () => {
@@ -434,6 +451,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         if (filters.part !== 'all') nextQuery = nextQuery.eq('part', filters.part);
         if (filters.type !== 'all') nextQuery = nextQuery.eq('type', filters.type);
         if (filters.difficulty !== 'all') nextQuery = nextQuery.eq('difficulty', filters.difficulty);
+        if (filters.level && filters.level !== 'all') nextQuery = nextQuery.eq('level', filters.level);
+        if (filters.stream && filters.stream !== 'all') nextQuery = nextQuery.eq('stream', filters.stream);
+        if (filters.category && filters.category !== 'all') nextQuery = nextQuery.eq('question_category', filters.category);
         if (filters.exam === 'nid') nextQuery = nextQuery.ilike('pyq_tag', '%NID%');
         else if (filters.exam === 'uceed') nextQuery = nextQuery.ilike('pyq_tag', '%UCEED%');
         else if (filters.exam === 'ceed') nextQuery = nextQuery.ilike('pyq_tag', '%CEED%');

@@ -12,16 +12,51 @@ import Papa from "papaparse";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
 import { sanitizeHtml } from "@/lib/sanitize";
+import {
+  LEVEL_OPTIONS,
+  STREAM_OPTIONS,
+  CATEGORY_OPTIONS,
+  RELEVANCE_OPTIONS,
+  MASTER_CSV_HEADERS,
+  splitCommaTags,
+  mergeUniqueTags,
+  inferQuestionCategory,
+  getRowValIgnoreCase,
+  detectCsvFormat,
+} from "@/pages/portal/question-bank/taxonomy";
 
 interface Question {
   id: string;
+  external_id?: string | null;
   type: 'MCQ' | 'MSQ' | 'NAT' | 'SUBJECTIVE';
   part: 'A' | 'B';
   difficulty: 'Low' | 'Medium' | 'High';
+  level?: string | null;
+  stream?: string | null;
+  question_category?: string | null;
+  topic?: string | null;
+  focus_area?: string[] | null;
   content_text: string;
+  show_deliverable?: string | null;
+  what_it_tests?: string | null;
+  best_approach?: string | null;
+  evaluation_criteria?: string[] | null;
+  context_card?: string | null;
+  pyq_relevance?: string | null;
+  pyq_years?: string[] | null;
+  related_pyqs?: string | null;
+  related_pyq_ids?: string[] | null;
   media_url?: string;
   topics: string[];
   pyq_tag?: string;
+  // Preserve legacy hidden fields during full-row edits
+  marks?: number | null;
+  negative_marks?: number | null;
+  nat_answer_min?: number | null;
+  nat_answer_max?: number | null;
+  solution_text?: string | null;
+  solution_media_url?: string | null;
+  subjective_guidelines?: string | null;
   exam_options?: any[];
 }
 
@@ -34,10 +69,25 @@ interface OptionInput {
 }
 
 const emptyQuestion: Omit<Question, "id"> = {
+  external_id: '',
   type: 'MCQ',
   part: 'A',
   difficulty: 'Medium',
+  level: '',
+  stream: '',
+  question_category: 'ORIGINAL',
+  topic: '',
+  focus_area: [],
   content_text: '',
+  show_deliverable: '',
+  what_it_tests: '',
+  best_approach: '',
+  evaluation_criteria: [],
+  context_card: '',
+  pyq_relevance: '',
+  pyq_years: [],
+  related_pyqs: '',
+  related_pyq_ids: [],
   topics: [],
   pyq_tag: ''
 };
@@ -125,6 +175,12 @@ export default function AdminExamQuestions() {
   const [filterType, setFilterType] = useState<string>("ALL");
   const [filterPyq, setFilterPyq] = useState<string>("ALL");
   const [filterDifficulty, setFilterDifficulty] = useState<string>("ALL");
+  const [filterCategory, setFilterCategory] = useState<string>("ALL");
+  const [filterLevel, setFilterLevel] = useState<string>("ALL");
+  const [filterStream, setFilterStream] = useState<string>("ALL");
+  const [filterCleanupOnly, setFilterCleanupOnly] = useState<boolean>(false);
+  const [exportingCsv, setExportingCsv] = useState<boolean>(false);
+  const [showStudioMetadata, setShowStudioMetadata] = useState<boolean>(false);
   const [searchTopic, setSearchTopic] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>("");
@@ -821,6 +877,51 @@ export default function AdminExamQuestions() {
     return existingMap;
   };
 
+  const fetchExistingQuestionIndexes = async (): Promise<{
+    byUuid: Set<string>;
+    byExternalId: Map<string, string>;
+    byText: Map<string, string>;
+  }> => {
+    const byUuid = new Set<string>();
+    const byExternalId = new Map<string, string>();
+    const byText = new Map<string, string>();
+    let from = 0;
+    const step = 1000;
+    let hasMore = true;
+    let supportsExternalId = true;
+
+    while (hasMore) {
+      const selectCols = supportsExternalId ? "id, external_id, content_text" : "id, content_text";
+      const { data, error } = await supabase
+        .from("exam_questions")
+        .select(selectCols)
+        .range(from, from + step - 1);
+
+      if (error) {
+        if (supportsExternalId && /external_id/i.test(error.message || "")) {
+          supportsExternalId = false;
+          continue;
+        }
+        throw error;
+      }
+
+      if (data && data.length > 0) {
+        data.forEach((q: any) => {
+          if (q.id) byUuid.add(q.id);
+          if (q.external_id && String(q.external_id).trim()) {
+            byExternalId.set(String(q.external_id).trim().toLowerCase(), q.id);
+          }
+          byText.set(normalizeText(q.content_text || ""), q.id);
+        });
+        if (data.length < step) hasMore = false;
+        else from += step;
+      } else {
+        hasMore = false;
+      }
+    }
+    return { byUuid, byExternalId, byText };
+  };
+
   const cropDiagramsFromPDF = async (rawQuestions: any[], existingPdfDoc?: any) => {
     if (!questionPdfFile) return rawQuestions;
 
@@ -1042,6 +1143,10 @@ export default function AdminExamQuestions() {
       if (filterType !== "ALL") query = query.eq("type", filterType);
       if (filterPyq !== "ALL") query = query.eq("pyq_tag", filterPyq);
       if (filterDifficulty !== "ALL") query = query.eq("difficulty", filterDifficulty);
+      if (filterCategory !== "ALL") query = query.eq("question_category", filterCategory);
+      if (filterLevel !== "ALL") query = query.eq("level", filterLevel);
+      if (filterStream !== "ALL") query = query.eq("stream", filterStream);
+      if (filterCleanupOnly) query = query.or("stream.is.null,level.is.null");
       if (debouncedSearchQuery.trim()) query = query.ilike("content_text", `%${debouncedSearchQuery.trim()}%`);
       if (debouncedSearchTopic.trim()) query = query.contains("topics", [debouncedSearchTopic.trim()]);
 
@@ -1227,9 +1332,32 @@ export default function AdminExamQuestions() {
         finalQuestionMediaUrl = await uploadFileToSupabase(questionMediaFile, newQuestion.pyq_tag);
       }
 
-      const questionToSave = { 
-        ...newQuestion, 
-        topics: newQuestionTopics,
+      const mergedTopics = mergeUniqueTags(
+        newQuestion.topic ? [newQuestion.topic] : [],
+        newQuestionTopics,
+        newQuestion.focus_area || []
+      );
+
+      const cleanContextCard = (newQuestion.context_card || '').trim();
+      const questionToSave: Record<string, any> = { 
+        ...newQuestion,
+        external_id: (newQuestion.external_id || '').trim() || null,
+        level: (newQuestion.level || '').trim() || null,
+        stream: (newQuestion.stream || '').trim() || null,
+        question_category: (newQuestion.question_category || 'ORIGINAL').trim() || 'ORIGINAL',
+        topic: (newQuestion.topic || '').trim() || null,
+        focus_area: mergedTopics,
+        show_deliverable: (newQuestion.show_deliverable || '').trim() || null,
+        what_it_tests: (newQuestion.what_it_tests || '').trim() || null,
+        best_approach: (newQuestion.best_approach || '').trim() || null,
+        evaluation_criteria: (newQuestion.evaluation_criteria || []).filter(Boolean),
+        context_card: cleanContextCard && cleanContextCard.toLowerCase() !== 'none' ? cleanContextCard : null,
+        pyq_relevance: (newQuestion.pyq_relevance || '').trim() || null,
+        pyq_years: (newQuestion.pyq_years || []).filter(Boolean),
+        related_pyqs: (newQuestion.related_pyqs || '').trim() || null,
+        related_pyq_ids: (newQuestion.related_pyq_ids || []).filter(Boolean),
+        pyq_tag: (newQuestion.pyq_tag || '').trim() || null,
+        topics: mergedTopics,
         media_url: finalQuestionMediaUrl
       };
       
@@ -1274,16 +1402,43 @@ export default function AdminExamQuestions() {
 
   const editQuestion = (q: Question) => {
     setEditingId(q.id === 'sample-123' ? null : q.id); // Sample edits become a new question
+    const mergedTags = mergeUniqueTags(q.topics || [], q.focus_area || []);
     setNewQuestion({
+      external_id: q.external_id || '',
       type: q.type,
       part: q.part,
       difficulty: q.difficulty,
+      level: q.level || '',
+      stream: q.stream || '',
+      question_category: q.question_category || inferQuestionCategory({ pyqTag: q.pyq_tag, externalId: q.external_id || undefined, contextCard: q.context_card }),
+      topic: q.topic || '',
+      focus_area: q.focus_area || [],
       content_text: q.content_text,
+      show_deliverable: q.show_deliverable || '',
+      what_it_tests: q.what_it_tests || '',
+      best_approach: q.best_approach || '',
+      evaluation_criteria: q.evaluation_criteria || [],
+      context_card: q.context_card || '',
+      pyq_relevance: q.pyq_relevance || '',
+      pyq_years: q.pyq_years || [],
+      related_pyqs: q.related_pyqs || '',
+      related_pyq_ids: q.related_pyq_ids || [],
       media_url: q.media_url,
-      topics: q.topics,
-      pyq_tag: q.pyq_tag
+      topics: mergedTags,
+      pyq_tag: q.pyq_tag || '',
+      // Preserve existing hidden fields so saving never nulls them out
+      marks: q.marks,
+      negative_marks: q.negative_marks,
+      nat_answer_min: q.nat_answer_min,
+      nat_answer_max: q.nat_answer_max,
+      solution_text: q.solution_text,
+      solution_media_url: q.solution_media_url,
+      subjective_guidelines: q.subjective_guidelines,
     });
-    setNewQuestionTopics(q.topics || []);
+    if (q.best_approach || q.show_deliverable || q.what_it_tests || q.context_card || q.external_id) {
+      setShowStudioMetadata(true);
+    }
+    setNewQuestionTopics(mergedTags);
     setCurrentTopicInput("");
     setQuestionMediaPreview(q.media_url || null);
     setQuestionMediaFile(null);
@@ -1322,31 +1477,348 @@ export default function AdminExamQuestions() {
     }
   };
 
-  // Bulk Upload Logic
+  // Bulk Upload & Export Logic
   const downloadSampleCSV = () => {
-    const headers = "Part,Type,Difficulty,Content Text,Topics (comma separated),PYQ Tag,Question Image,Option 1,Is Correct 1,Option Image 1,Option 2,Is Correct 2,Option Image 2,Option 3,Is Correct 3,Option Image 3,Option 4,Is Correct 4,Option Image 4\n";
-    const row1 = 'A,MCQ,Medium,"What perspective is shown here?","Perspective, Spatial Theory",CEED 2024,perspective_q1.png,"Option A",FALSE,, "Option B",TRUE,opt_b.jpg,"Option C",FALSE,,"Option D",FALSE,\n';
-    const row2 = 'B,SUBJECTIVE,High,"Sketch a traditional kitchen scene showing perspective.","Sketching, Drawing",NID 2023,,,,,,,,,,,,,\n';
-    const csvContent = "data:text/csv;charset=utf-8," + headers + row1 + row2;
-    const encodedUri = encodeURI(csvContent);
+    const sampleRows = [
+      [
+        '', 'NID2022-SAMPLE-Q01', 'A', 'MCQ', 'PYQ', 'B.Des', 'General / Aptitude', 'Medium', 'Perspective',
+        'Perspective, Spatial Theory', 'Which perspective is shown in the given diagram?', '', 'perspective_q1.png',
+        'Spatial projection recognition', 'Identify vanishing points on the horizon line first.', 'Accuracy',
+        'None', 'High', 'NID 2022', '', '',
+        'One-point', 'FALSE', '', 'Two-point', 'TRUE', '', 'Three-point', 'FALSE', '', 'Isometric', 'FALSE', ''
+      ],
+      [
+        '', 'B01-Q01', 'B', 'SUBJECTIVE', 'DRILL', 'B.Des', 'Ceramic & Glass Design', 'Medium', 'Material vocabulary',
+        'Terminology, Concept sketch, Ceramic and Glass, Annotation',
+        'Define translucency and opacity. Explain how each could help a bedside lamp shade communicate a different mood.',
+        'Two labelled shade sketches and a brief definition of each term.', '',
+        'Precise definitions and the difference between them shown through one visual example.',
+        'Define each term in one line. Draw the same example twice, changing only the concept. Annotate the difference.',
+        'Accuracy of definitions, Clarity of visual example, Quality of annotation, Presentation and completeness',
+        'None', 'Medium', 'NID 2021, NID 2022', 'NID 2021: Strategy terminology; NID 2022: Visual merchandising', 'NID2021-08-Q01, NID2022-01-Q02',
+        '', '', '', '', '', '', '', '', '', '', '', ''
+      ],
+      [
+        '', 'CA-B-Q75', 'B', 'SUBJECTIVE', 'CURRENT_AFFAIRS', 'B.Des', 'Information Design', 'Medium', 'Infographic on road deaths',
+        'Information graphics, Diagram, Information design, Road safety',
+        'India recorded more than five lakh road accidents in 2025. Design an infographic for a college notice board that turns the national figure into something personal.',
+        'One complete infographic with a unit key and a single call to action.', '',
+        'Honest, readable explanation through correct encoding, clear structure and keys.',
+        'List what the reader must do. Choose the simplest structure. Encode quantities proportionally and add a key.',
+        'Accuracy of information, Structure and reading path, Legibility of keys and labels, Responsible handling of road safety',
+        'ROAD', 'Medium', 'NID 2021, NID 2022, NID 2023', 'NID 2023: Historical timeline; NID 2021: Hierarchy and icon design', 'NID2023-07-Q03, NID2021-03-Q01',
+        '', '', '', '', '', '', '', '', '', '', '', ''
+      ]
+    ];
+
+    const csvString = Papa.unparse({
+      fields: [...MASTER_CSV_HEADERS],
+      data: sampleRows
+    });
+    const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "designforge_questions_sample.csv");
+    link.href = url;
+    link.setAttribute("download", "designforge_master_questions_template.csv");
     document.body.appendChild(link);
     link.click();
     link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
+    try {
+      let query = supabase
+        .from("exam_questions")
+        .select("*, exam_options(id, question_id, is_correct, content_text, media_url)");
+
+      if (filterPart !== "ALL") query = query.eq("part", filterPart);
+      if (filterType !== "ALL") query = query.eq("type", filterType);
+      if (filterPyq !== "ALL") query = query.eq("pyq_tag", filterPyq);
+      if (filterDifficulty !== "ALL") query = query.eq("difficulty", filterDifficulty);
+      if (filterCategory !== "ALL") query = query.eq("question_category", filterCategory);
+      if (filterLevel !== "ALL") query = query.eq("level", filterLevel);
+      if (filterStream !== "ALL") query = query.eq("stream", filterStream);
+      if (filterCleanupOnly) query = query.or("stream.is.null,level.is.null");
+      if (debouncedSearchQuery.trim()) query = query.ilike("content_text", `%${debouncedSearchQuery.trim()}%`);
+      if (debouncedSearchTopic.trim()) query = query.contains("topics", [debouncedSearchTopic.trim()]);
+
+      const { data, error } = await query
+        .order("created_at", { ascending: false })
+        .limit(500);
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        toast({ title: "Nothing to export", description: "No questions match the current filters." });
+        return;
+      }
+
+      const rows = data.map((q: any) => {
+        const opts = q.exam_options || [];
+        const focusMerged = mergeUniqueTags(q.focus_area || [], q.topics || []);
+        const pyqYearsStr = (q.pyq_years && q.pyq_years.length > 0)
+          ? q.pyq_years.join(", ")
+          : (q.pyq_tag || "");
+        const inferredCat = q.question_category || inferQuestionCategory({
+          pyqTag: q.pyq_tag,
+          externalId: q.external_id,
+          contextCard: q.context_card
+        });
+
+        const baseRow: Record<string, string> = {
+          'DB UUID': q.id || '',
+          'ID': q.external_id || '',
+          'Part': q.part || 'A',
+          'Type': q.type || 'MCQ',
+          'Category': inferredCat,
+          'Level': q.level || '',
+          'Stream': q.stream || '',
+          'Difficulty': q.difficulty || 'Medium',
+          'Topic': q.topic || focusMerged[0] || '',
+          'Focus Area': focusMerged.join(', '),
+          'Question': q.content_text || '',
+          'Show': q.show_deliverable || '',
+          'Question Image': q.media_url || '',
+          'What It Tests': q.what_it_tests || '',
+          'Best Approach': q.best_approach || q.solution_text || '',
+          'Evaluation Criteria': Array.isArray(q.evaluation_criteria) ? q.evaluation_criteria.join(', ') : '',
+          'Context Card': q.context_card || 'None',
+          'PYQ Relevance': q.pyq_relevance || '',
+          'PYQ Years': pyqYearsStr,
+          'Related PYQs': q.related_pyqs || '',
+          'Related PYQ IDs': Array.isArray(q.related_pyq_ids) ? q.related_pyq_ids.join(', ') : '',
+        };
+
+        for (let i = 1; i <= 4; i++) {
+          const opt = opts[i - 1];
+          baseRow[`Option ${i}`] = opt?.content_text || '';
+          baseRow[`Is Correct ${i}`] = opt ? (opt.is_correct ? 'TRUE' : 'FALSE') : '';
+          baseRow[`Option Image ${i}`] = opt?.media_url || '';
+        }
+        return MASTER_CSV_HEADERS.map(h => baseRow[h] ?? '');
+      });
+
+      const csvString = Papa.unparse({ fields: [...MASTER_CSV_HEADERS], data: rows });
+      const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const dateStr = new Date().toISOString().slice(0, 10);
+      link.setAttribute("download", `designforge_questions_export_${dateStr}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      toast({ title: "Exported for Cleanup", description: `Exported ${data.length} questions with DB UUIDs preserved.` });
+    } catch (err: any) {
+      toast({ title: "Export Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
+  const parseCsvRowsUnified = (
+    rawRows: any[],
+    headers: string[],
+    indexes: { byUuid: Set<string>; byExternalId: Map<string, string>; byText: Map<string, string> },
+    lookupMap: Map<string, string> = new Map()
+  ) => {
+    const format = detectCsvFormat(headers);
+    const headerSet = new Set(headers.map(h => h.toLowerCase().trim()));
+    const getBaseName = (path: string) => (path ? path.replace(/\\/g, "/").split("/").pop() || "" : "");
+
+    const checkImage = (val?: string) => {
+      const clean = (val || "").trim();
+      if (!clean) return { name: "", url: "", exists: true };
+      if (/^https?:\/\//i.test(clean)) return { name: "", url: clean, exists: true };
+      const baseName = getBaseName(clean).toLowerCase().trim();
+      if (!baseName) return { name: "", url: "", exists: true };
+      const originalName = lookupMap.get(baseName);
+      return { name: originalName || baseName, url: "", exists: !!originalName };
+    };
+
+    return rawRows.map((row: any, index: number) => {
+      const dbUuid = (getRowValIgnoreCase(row, ['DB UUID', 'UUID', 'db_uuid']) || '').trim();
+      const externalId = (getRowValIgnoreCase(row, ['ID', 'External ID', 'Question ID']) || '').trim();
+      const content = (getRowValIgnoreCase(row, ['Question', 'Content Text', 'ContentText', 'Text']) || '').trim();
+
+      const opts: any[] = [];
+      for (let i = 1; i <= 4; i++) {
+        const optVal = getRowValIgnoreCase(row, [`Option ${i}`, `Option${i}`]);
+        if (optVal !== undefined && optVal.trim() !== "") {
+          const optImageVal = getRowValIgnoreCase(row, [`Option Image ${i}`, `OptionImage${i}`, `Option ${i} Image`]);
+          const optImage = checkImage(optImageVal);
+          const isCorrectVal = getRowValIgnoreCase(row, [`Is Correct ${i}`, `IsCorrect${i}`, `Correct ${i}`]);
+          opts.push({
+            content_text: optVal.trim(),
+            is_correct: isCorrectVal?.toString().toUpperCase() === 'TRUE',
+            media_filename: optImage.name,
+            media_url: optImage.url || undefined,
+            media_exists: optImage.exists
+          });
+        }
+      }
+
+      const rawPartStr = (getRowValIgnoreCase(row, ['Part', 'Section']) || '').trim().toUpperCase();
+      const rawTypeStr = (getRowValIgnoreCase(row, ['Type', 'Question Type', 'QuestionType']) || '').trim().toUpperCase();
+
+      // Infer Part & Type safely: 16-col studio CSVs without Part/Type/Options default to Part B SUBJECTIVE
+      let resolvedPart: 'A' | 'B' = rawPartStr === 'B' ? 'B' : (rawPartStr === 'A' ? 'A' : (opts.length > 0 || rawTypeStr === 'NAT' ? 'A' : 'B'));
+      let resolvedType: 'MCQ' | 'MSQ' | 'NAT' | 'SUBJECTIVE' = 'SUBJECTIVE';
+
+      const isSubjective =
+        rawTypeStr === 'SUBJECTIVE' ||
+        rawTypeStr === 'DESCRIPTIVE' ||
+        rawTypeStr === 'SKETCH' ||
+        rawTypeStr === 'DRAWING' ||
+        resolvedPart === 'B' ||
+        opts.length === 0;
+
+      if (isSubjective) {
+        const natAns = getRowValIgnoreCase(row, ['Answer', 'Correct Answer', 'NAT Answer', 'Option 1']);
+        if (rawTypeStr === 'NAT' && natAns) {
+          resolvedType = 'NAT';
+          resolvedPart = 'A';
+          if (opts.length === 0) {
+            opts.push({ content_text: natAns.trim(), is_correct: true, media_filename: '', media_exists: true });
+          }
+        } else {
+          resolvedType = 'SUBJECTIVE';
+          resolvedPart = 'B';
+        }
+      } else {
+        const correctCount = opts.filter((o: any) => o.is_correct).length;
+        if (rawTypeStr === 'MSQ' || correctCount > 1) {
+          resolvedType = 'MSQ';
+          resolvedPart = 'A';
+        } else if (rawTypeStr === 'NAT') {
+          resolvedType = 'NAT';
+          resolvedPart = 'A';
+        } else {
+          resolvedType = 'MCQ';
+          resolvedPart = 'A';
+        }
+      }
+
+      const diffValRaw = (getRowValIgnoreCase(row, ['Difficulty']) || '').trim();
+      const rawDiff = diffValRaw.toLowerCase();
+      let finalDiff: 'Low' | 'Medium' | 'High' = 'Medium';
+      if (rawDiff === 'easy' || rawDiff === 'low') finalDiff = 'Low';
+      else if (rawDiff === 'hard' || rawDiff === 'high') finalDiff = 'High';
+
+      const levelVal = (getRowValIgnoreCase(row, ['Level']) || '').trim();
+      const streamVal = (getRowValIgnoreCase(row, ['Stream']) || '').trim();
+      const topicVal = (getRowValIgnoreCase(row, ['Topic']) || '').trim();
+      const focusAreaTags = splitCommaTags(getRowValIgnoreCase(row, ['Focus Area', 'FocusArea']));
+      // Note: In the 16-col studio CSV, "PYQ Tags" contains topic/skill tags (NOT exam years)
+      const studioTopicTags = splitCommaTags(getRowValIgnoreCase(row, ['PYQ Tags', 'Topics (comma separated)', 'Topics']));
+      const mergedFocusArea = mergeUniqueTags(topicVal ? [topicVal] : [], focusAreaTags, studioTopicTags);
+
+      const showVal = (getRowValIgnoreCase(row, ['Show', 'Deliverable']) || '').trim();
+      const whatItTestsVal = (getRowValIgnoreCase(row, ['What It Tests', 'WhatItTests']) || '').trim();
+      const bestApproachVal = (getRowValIgnoreCase(row, ['Best Approach', 'BestApproach', 'Solution']) || '').trim();
+      const evalCriteriaTags = splitCommaTags(getRowValIgnoreCase(row, ['Evaluation Criteria', 'EvaluationCriteria']));
+      const rawContextCard = (getRowValIgnoreCase(row, ['Context Card', 'ContextCard']) || '').trim();
+      const contextCardVal = rawContextCard && rawContextCard.toLowerCase() !== 'none' ? rawContextCard : '';
+      const pyqRelevanceVal = (getRowValIgnoreCase(row, ['PYQ Relevance', 'PYQRelevance']) || '').trim();
+      const pyqYearsTags = splitCommaTags(getRowValIgnoreCase(row, ['PYQ Years', 'PYQYears']));
+      const legacyPyqTag = (getRowValIgnoreCase(row, ['PYQ Tag', 'PYQTag', 'Tag']) || '').trim();
+      const relatedPyqsVal = (getRowValIgnoreCase(row, ['Related PYQs', 'RelatedPYQs']) || '').trim();
+      const relatedPyqIdsTags = splitCommaTags(getRowValIgnoreCase(row, ['Related PYQ IDs', 'RelatedPYQIDs']));
+
+      const explicitCat = getRowValIgnoreCase(row, ['Category', 'Question Category']);
+      const resolvedCategory = inferQuestionCategory({
+        explicitCategory: explicitCat,
+        externalId,
+        contextCard: contextCardVal,
+        pyqTag: legacyPyqTag,
+        pyqYears: pyqYearsTags,
+        hasLevelOrStream: Boolean(levelVal || streamVal)
+      });
+
+      // Keep legacy pyq_tag clean so non-PYQ drills / Current Affairs never pollute strict "Only PYQs" mock generators
+      const resolvedPyqTag =
+        legacyPyqTag ||
+        (resolvedCategory === 'PYQ' && pyqYearsTags.length > 0 ? pyqYearsTags[0] : '') ||
+        (resolvedCategory === 'CURRENT_AFFAIRS' ? 'Current Affairs' : '');
+
+      const qImageVal = getRowValIgnoreCase(row, ['Question Image', 'QuestionImage', 'media_filename', 'Image', 'Media']);
+      const qImage = checkImage(qImageVal);
+
+      // 3-tier match: DB UUID -> External ID -> Normalized Content Text
+      let matchedId: string | null = null;
+      let matchType: 'uuid' | 'external_id' | 'text' | null = null;
+      if (dbUuid && indexes.byUuid.has(dbUuid)) {
+        matchedId = dbUuid;
+        matchType = 'uuid';
+      } else if (externalId && indexes.byExternalId.has(externalId.toLowerCase())) {
+        matchedId = indexes.byExternalId.get(externalId.toLowerCase())!;
+        matchType = 'external_id';
+      } else if (content) {
+        const byTxt = indexes.byText.get(normalizeText(content));
+        if (byTxt) {
+          matchedId = byTxt;
+          matchType = 'text';
+        }
+      }
+
+      const isDuplicate = !!matchedId;
+      // UUID & External ID matches default to 'overwrite' (in-place patch), text matches default to 'skip' for safety
+      const defaultAction = matchType === 'uuid' || matchType === 'external_id' ? 'overwrite' : (isDuplicate ? 'skip' : 'create');
+
+      return {
+        _tempId: `bulk-${index}`,
+        _csvFormat: format,
+        _matchType: matchType,
+        _hasExplicitPart: rawPartStr !== '',
+        _hasExplicitType: rawTypeStr !== '',
+        _hasExplicitDifficulty: diffValRaw !== '',
+        _hasExplicitOptions: opts.length > 0 && headerSet.has('option 1'),
+        _hasExplicitPyqTag: legacyPyqTag !== '' || (resolvedCategory === 'PYQ' && pyqYearsTags.length > 0),
+        external_id: externalId,
+        part: resolvedPart,
+        type: resolvedType,
+        question_category: resolvedCategory,
+        level: levelVal,
+        stream: streamVal,
+        difficulty: finalDiff,
+        topic: topicVal,
+        focus_area: mergedFocusArea,
+        content_text: content,
+        show_deliverable: showVal,
+        what_it_tests: whatItTestsVal,
+        best_approach: bestApproachVal,
+        evaluation_criteria: evalCriteriaTags,
+        context_card: contextCardVal,
+        pyq_relevance: pyqRelevanceVal,
+        pyq_years: pyqYearsTags.length > 0 ? pyqYearsTags : (legacyPyqTag ? [legacyPyqTag] : []),
+        related_pyqs: relatedPyqsVal,
+        related_pyq_ids: relatedPyqIdsTags,
+        topics: mergedFocusArea,
+        pyq_tag: resolvedPyqTag,
+        options: resolvedType === 'SUBJECTIVE' ? [] : opts,
+        media_filename: qImage.name,
+        media_url: qImage.url || undefined,
+        media_exists: qImage.exists,
+        is_duplicate: isDuplicate,
+        existing_id: matchedId,
+        duplicate_action: defaultAction,
+        status: matchType === 'uuid' || matchType === 'external_id' ? 'approved' : 'pending'
+      };
+    }).filter(q => q.content_text.trim() !== "");
   };
 
   const handleCSVUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setBulkImagesMap(new Map()); // Reset images map since this is text-only CSV upload
+    setBulkImagesMap(new Map());
 
-    // Fetch existing questions to check for duplicates
-    let existingMap = new Map<string, string>();
+    let indexes = { byUuid: new Set<string>(), byExternalId: new Map<string, string>(), byText: new Map<string, string>() };
     try {
-      existingMap = await fetchAllExistingQuestions();
+      indexes = await fetchExistingQuestionIndexes();
     } catch (err: any) {
       toast({ title: "Failed to check duplicates", description: err.message, variant: "destructive" });
     }
@@ -1355,82 +1827,8 @@ export default function AdminExamQuestions() {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        const parsed = results.data.map((row: any, index) => {
-          const opts = [];
-          for (let i = 1; i <= 4; i++) {
-            if (row[`Option ${i}`]) {
-              opts.push({
-                content_text: row[`Option ${i}`],
-                is_correct: row[`Is Correct ${i}`]?.toUpperCase() === 'TRUE',
-                media_filename: "",
-                media_exists: true
-              });
-            }
-          }
-          const rawDiff = (row['Difficulty'] || 'Medium').toLowerCase().trim();
-          let finalDiff = 'Medium';
-          if (rawDiff === 'easy' || rawDiff === 'low') finalDiff = 'Low';
-          if (rawDiff === 'hard' || rawDiff === 'high') finalDiff = 'High';
-          
-          const content = row['Content Text'] || '';
-          const norm = normalizeText(content);
-          const existingId = existingMap.get(norm);
-          const isDuplicate = !!existingId;
-
-          const rawPartStr = (row['Part'] || 'A').toString().trim().toUpperCase();
-          const rawTypeStr = (row['Type'] || '').toString().trim().toUpperCase();
-
-          let resolvedPart: 'A' | 'B' = rawPartStr === 'B' ? 'B' : 'A';
-          let resolvedType: 'MCQ' | 'MSQ' | 'NAT' | 'SUBJECTIVE' = 'MCQ';
-
-          // Strictly resolve subjective questions vs objective
-          const isSubjective = 
-            rawTypeStr === 'SUBJECTIVE' || 
-            rawTypeStr === 'DESCRIPTIVE' || 
-            rawTypeStr === 'SKETCH' || 
-            rawTypeStr === 'DRAWING' ||
-            resolvedPart === 'B' ||
-            opts.length === 0;
-
-          if (isSubjective) {
-            if (rawTypeStr === 'NAT' && (row['Answer'] || row['Option 1'])) {
-              resolvedType = 'NAT';
-              resolvedPart = 'A';
-            } else {
-              resolvedType = 'SUBJECTIVE';
-              resolvedPart = 'B';
-            }
-          } else {
-            const correctCount = opts.filter((o: any) => o.is_correct).length;
-            if (rawTypeStr === 'MSQ' || correctCount > 1) {
-              resolvedType = 'MSQ';
-              resolvedPart = 'A';
-            } else if (rawTypeStr === 'NAT') {
-              resolvedType = 'NAT';
-              resolvedPart = 'A';
-            } else {
-              resolvedType = 'MCQ';
-              resolvedPart = 'A';
-            }
-          }
-
-          return {
-            _tempId: `bulk-${index}`,
-            part: resolvedPart,
-            type: resolvedType,
-            difficulty: finalDiff,
-            content_text: content,
-            topics: row['Topics (comma separated)'] ? row['Topics (comma separated)'].split(',').map((t:string) => t.trim()) : [],
-            pyq_tag: row['PYQ Tag'] || '',
-            options: resolvedType === 'SUBJECTIVE' ? [] : opts,
-            media_filename: "",
-            media_exists: true,
-            is_duplicate: isDuplicate,
-            existing_id: existingId || null,
-            duplicate_action: isDuplicate ? 'skip' : 'create', // 'skip', 'overwrite', 'create'
-            status: 'pending' // 'pending', 'approved', 'rejected'
-          };
-        });
+        const headers = results.meta?.fields || [];
+        const parsed = parseCsvRowsUnified(results.data, headers, indexes);
         setBulkQuestions(parsed);
         setBulkPreviewOpen(true);
         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1443,8 +1841,6 @@ export default function AdminExamQuestions() {
     if (!files || files.length === 0) return;
 
     const fileArray = Array.from(files);
-    
-    // Find the single CSV file inside the folder
     const csvFile = fileArray.find(f => f.name.toLowerCase().endsWith(".csv"));
     if (!csvFile) {
       toast({ 
@@ -1456,10 +1852,9 @@ export default function AdminExamQuestions() {
       return;
     }
 
-    // Build the strictly matched images map (png, jpg, jpeg, webp, gif)
     const allowedExtensions = ["png", "jpg", "jpeg", "webp", "gif"];
     const imageMap = new Map<string, File>();
-    const lookupMap = new Map<string, string>(); // lowercase base filename -> original file.name
+    const lookupMap = new Map<string, string>();
 
     fileArray.forEach(f => {
       const ext = f.name.split('.').pop()?.toLowerCase() || "";
@@ -1471,139 +1866,25 @@ export default function AdminExamQuestions() {
 
     setBulkImagesMap(imageMap);
 
-    // Generate object URLs for previewing and merge them
     const previewUrlsMap = new Map<string, string>();
     imageMap.forEach((file, filename) => {
       previewUrlsMap.set(filename, URL.createObjectURL(file));
     });
     setBulkImagesPreviewMap(previewUrlsMap);
 
-    // Fetch existing questions to check for duplicates
-    let existingMap = new Map<string, string>();
+    let indexes = { byUuid: new Set<string>(), byExternalId: new Map<string, string>(), byText: new Map<string, string>() };
     try {
-      existingMap = await fetchAllExistingQuestions();
+      indexes = await fetchExistingQuestionIndexes();
     } catch (err: any) {
       toast({ title: "Failed to check duplicates", description: err.message, variant: "destructive" });
     }
 
-    const getBaseName = (path: string) => {
-      if (!path) return "";
-      return path.replace(/\\/g, "/").split("/").pop() || "";
-    };
-
-    const getValueIgnoreCase = (row: any, keys: string[]) => {
-      const rowKeys = Object.keys(row);
-      for (const k of keys) {
-        const matchedKey = rowKeys.find(rk => rk.toLowerCase().trim() === k.toLowerCase().trim());
-        if (matchedKey) return row[matchedKey];
-      }
-      return undefined;
-    };
-
-    // Parse the folder's CSV file
     Papa.parse(csvFile, {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        const parsed = results.data.map((row: any, index) => {
-          const opts = [];
-          
-          const checkImage = (filename?: string) => {
-            if (!filename) return { name: "", exists: true }; // blank is fine (no image)
-            const baseName = getBaseName(filename).toLowerCase().trim();
-            if (!baseName) return { name: "", exists: true };
-            
-            const originalName = lookupMap.get(baseName);
-            const exists = !!originalName;
-            return { name: originalName || baseName, exists };
-          };
-
-          const qImageVal = getValueIgnoreCase(row, ['Question Image', 'QuestionImage', 'Image', 'Media']);
-          const qImage = checkImage(qImageVal);
-          
-          for (let i = 1; i <= 4; i++) {
-            const optVal = getValueIgnoreCase(row, [`Option ${i}`, `Option${i}`]);
-            if (optVal) {
-              const optImageVal = getValueIgnoreCase(row, [`Option Image ${i}`, `OptionImage${i}`, `Option ${i} Image`]);
-              const optImage = checkImage(optImageVal);
-              const isCorrectVal = getValueIgnoreCase(row, [`Is Correct ${i}`, `IsCorrect${i}`, `Correct ${i}`]);
-              
-              opts.push({
-                content_text: optVal,
-                is_correct: isCorrectVal?.toString().toUpperCase() === 'TRUE',
-                media_filename: optImage.name,
-                media_exists: optImage.exists
-              });
-            }
-          }
-          const diffVal = getValueIgnoreCase(row, ['Difficulty']) || 'Medium';
-          const rawDiff = diffVal.toLowerCase().trim();
-          let finalDiff = 'Medium';
-          if (rawDiff === 'easy' || rawDiff === 'low') finalDiff = 'Low';
-          if (rawDiff === 'hard' || rawDiff === 'high') finalDiff = 'High';
-          
-          const content = getValueIgnoreCase(row, ['Content Text', 'Question', 'ContentText', 'Text']) || '';
-          const norm = normalizeText(content);
-          const existingId = existingMap.get(norm);
-          const isDuplicate = !!existingId;
-
-          const rawPartStr = (getValueIgnoreCase(row, ['Part', 'Section']) || 'A').toString().trim().toUpperCase();
-          const rawTypeStr = (getValueIgnoreCase(row, ['Type', 'Question Type', 'QuestionType']) || '').toString().trim().toUpperCase();
-
-          let resolvedPart: 'A' | 'B' = rawPartStr === 'B' ? 'B' : 'A';
-          let resolvedType: 'MCQ' | 'MSQ' | 'NAT' | 'SUBJECTIVE' = 'MCQ';
-
-          // Strictly resolve subjective questions vs objective
-          const isSubjective = 
-            rawTypeStr === 'SUBJECTIVE' || 
-            rawTypeStr === 'DESCRIPTIVE' || 
-            rawTypeStr === 'SKETCH' || 
-            rawTypeStr === 'DRAWING' ||
-            resolvedPart === 'B' ||
-            opts.length === 0;
-
-          if (isSubjective) {
-            if (rawTypeStr === 'NAT' && getValueIgnoreCase(row, ['Answer', 'Correct Answer', 'NAT Answer'])) {
-              resolvedType = 'NAT';
-              resolvedPart = 'A';
-            } else {
-              resolvedType = 'SUBJECTIVE';
-              resolvedPart = 'B';
-            }
-          } else {
-            const correctCount = opts.filter((o: any) => o.is_correct).length;
-            if (rawTypeStr === 'MSQ' || correctCount > 1) {
-              resolvedType = 'MSQ';
-              resolvedPart = 'A';
-            } else if (rawTypeStr === 'NAT') {
-              resolvedType = 'NAT';
-              resolvedPart = 'A';
-            } else {
-              resolvedType = 'MCQ';
-              resolvedPart = 'A';
-            }
-          }
-
-          const topicsVal = getValueIgnoreCase(row, ['Topics (comma separated)', 'Topics', 'Topic']);
-          const pyqVal = getValueIgnoreCase(row, ['PYQ Tag', 'PYQTag', 'Tag']) || '';
-
-          return {
-            _tempId: `bulk-${index}`,
-            part: resolvedPart,
-            type: resolvedType,
-            difficulty: finalDiff,
-            content_text: content,
-            topics: topicsVal ? topicsVal.split(',').map((t:string) => t.trim()) : [],
-            pyq_tag: pyqVal,
-            options: resolvedType === 'SUBJECTIVE' ? [] : opts,
-            media_filename: qImage.name,
-            media_exists: qImage.exists,
-            is_duplicate: isDuplicate,
-            existing_id: existingId || null,
-            duplicate_action: isDuplicate ? 'skip' : 'create', // 'skip', 'overwrite', 'create'
-            status: 'pending' // 'pending', 'approved', 'rejected'
-          };
-        });
+        const headers = results.meta?.fields || [];
+        const parsed = parseCsvRowsUnified(results.data, headers, indexes, lookupMap);
         setBulkQuestions(parsed);
         setBulkPreviewOpen(true);
         if (folderInputRef.current) folderInputRef.current.value = '';
@@ -1734,41 +2015,101 @@ export default function AdminExamQuestions() {
       });
       const uniqueApproved = Array.from(uniqueApprovedMap.values());
 
-      const idsToOverwrite = uniqueApproved
-        .filter(q => q.duplicate_action === 'overwrite')
+      const newItems = uniqueApproved.filter(q => q.duplicate_action !== 'overwrite');
+      const patchItems = uniqueApproved.filter(q => q.duplicate_action === 'overwrite');
+
+      // 4. Only delete old options for overridden questions that explicitly supplied new options in CSV
+      const idsToReplaceOptions = patchItems
+        .filter(q => q._hasExplicitOptions && q.options && q.options.length > 0)
         .map(q => q.db_id);
 
-      // 4. Delete old options for overridden questions (1 DB call)
-      if (idsToOverwrite.length > 0) {
-        const { error: optDelErr } = await supabase.from('exam_options').delete().in('question_id', idsToOverwrite);
+      if (idsToReplaceOptions.length > 0) {
+        const { error: optDelErr } = await supabase.from('exam_options').delete().in('question_id', idsToReplaceOptions);
         if (optDelErr) throw optDelErr;
       }
 
-      const questionsToUpsert = uniqueApproved.map(q => ({
-        id: q.db_id,
-        part: q.part,
-        type: q.type,
-        difficulty: q.difficulty,
-        content_text: q.content_text,
-        topics: q.topics,
-        pyq_tag: q.pyq_tag,
-        media_url: q.media_filename ? (uploadedUrls.get(q.media_filename) || null) : null
-      }));
+      // 5A. Insert brand-new questions
+      if (newItems.length > 0) {
+        const questionsToInsert = newItems.map(q => ({
+          id: q.db_id,
+          external_id: q.external_id || null,
+          part: q.part,
+          type: q.type,
+          question_category: q.question_category || 'ORIGINAL',
+          level: q.level || null,
+          stream: q.stream || null,
+          difficulty: q.difficulty,
+          topic: q.topic || null,
+          focus_area: q.focus_area && q.focus_area.length > 0 ? q.focus_area : null,
+          content_text: q.content_text,
+          show_deliverable: q.show_deliverable || null,
+          what_it_tests: q.what_it_tests || null,
+          best_approach: q.best_approach || null,
+          evaluation_criteria: q.evaluation_criteria && q.evaluation_criteria.length > 0 ? q.evaluation_criteria : null,
+          context_card: q.context_card || null,
+          pyq_relevance: q.pyq_relevance || null,
+          pyq_years: q.pyq_years && q.pyq_years.length > 0 ? q.pyq_years : null,
+          related_pyqs: q.related_pyqs || null,
+          related_pyq_ids: q.related_pyq_ids && q.related_pyq_ids.length > 0 ? q.related_pyq_ids : null,
+          topics: q.topics || [],
+          pyq_tag: q.pyq_tag || null,
+          media_url: q.media_filename ? (uploadedUrls.get(q.media_filename) || null) : (q.media_url || null)
+        }));
 
-      // 5. Bulk upsert questions (inserts new ones and updates overwriting ones in 1 DB call)
-      const { error: qErr } = await supabase.from('exam_questions').upsert(questionsToUpsert);
-      if (qErr) throw qErr;
+        const { error: qErr } = await supabase.from('exam_questions').insert(questionsToInsert);
+        if (qErr) throw qErr;
+      }
+
+      // 5B. Sparse-delta patch updates for existing questions (ZERO nullification of blank cells)
+      if (patchItems.length > 0) {
+        for (let i = 0; i < patchItems.length; i += 20) {
+          const chunk = patchItems.slice(i, i + 20);
+          await Promise.all(chunk.map(async (q) => {
+            const patchPayload: Record<string, any> = {};
+            if (q.content_text) patchPayload.content_text = q.content_text;
+            if (q.external_id) patchPayload.external_id = q.external_id;
+            if (q._hasExplicitPart) patchPayload.part = q.part;
+            if (q._hasExplicitType) patchPayload.type = q.type;
+            if (q._hasExplicitDifficulty) patchPayload.difficulty = q.difficulty;
+            if (q.question_category) patchPayload.question_category = q.question_category;
+            if (q.level) patchPayload.level = q.level;
+            if (q.stream) patchPayload.stream = q.stream;
+            if (q.topic) patchPayload.topic = q.topic;
+            if (q.focus_area && q.focus_area.length > 0) patchPayload.focus_area = q.focus_area;
+            if (q.topics && q.topics.length > 0) patchPayload.topics = q.topics;
+            if (q.show_deliverable) patchPayload.show_deliverable = q.show_deliverable;
+            if (q.what_it_tests) patchPayload.what_it_tests = q.what_it_tests;
+            if (q.best_approach) patchPayload.best_approach = q.best_approach;
+            if (q.evaluation_criteria && q.evaluation_criteria.length > 0) patchPayload.evaluation_criteria = q.evaluation_criteria;
+            if (q.context_card) patchPayload.context_card = q.context_card;
+            if (q.pyq_relevance) patchPayload.pyq_relevance = q.pyq_relevance;
+            if (q.pyq_years && q.pyq_years.length > 0) patchPayload.pyq_years = q.pyq_years;
+            if (q.related_pyqs) patchPayload.related_pyqs = q.related_pyqs;
+            if (q.related_pyq_ids && q.related_pyq_ids.length > 0) patchPayload.related_pyq_ids = q.related_pyq_ids;
+            if (q._hasExplicitPyqTag && q.pyq_tag) patchPayload.pyq_tag = q.pyq_tag;
+
+            const resolvedMedia = q.media_filename ? uploadedUrls.get(q.media_filename) : q.media_url;
+            if (resolvedMedia) patchPayload.media_url = resolvedMedia;
+
+            if (Object.keys(patchPayload).length > 0) {
+              const { error: upErr } = await supabase.from('exam_questions').update(patchPayload).eq('id', q.db_id);
+              if (upErr) throw upErr;
+            }
+          }));
+        }
+      }
 
       // 6. Flatten new options with matched question_id and prepare for insert
       const optionsToInsert: any[] = [];
       uniqueApproved.forEach(q => {
-        if ((q.type === 'MCQ' || q.type === 'MSQ' || q.type === 'NAT') && q.options && q.options.length > 0) {
+        const shouldInsertOpts = q.duplicate_action !== 'overwrite' || (q._hasExplicitOptions && q.options && q.options.length > 0);
+        if (shouldInsertOpts && (q.type === 'MCQ' || q.type === 'MSQ' || q.type === 'NAT') && q.options && q.options.length > 0) {
           q.options.forEach((opt: any) => {
             optionsToInsert.push({
               question_id: q.db_id,
               content_text: opt.content_text,
               is_correct: opt.is_correct,
-              media_url: opt.media_filename ? (uploadedUrls.get(opt.media_filename) || null) : null
+              media_url: opt.media_filename ? (uploadedUrls.get(opt.media_filename) || null) : (opt.media_url || null)
             });
           });
         }
@@ -2420,7 +2761,7 @@ export default function AdminExamQuestions() {
     } else {
       fetchQuestions(1);
     }
-  }, [filterPart, filterType, filterPyq, filterDifficulty, debouncedSearchQuery, debouncedSearchTopic, filterInvalidOnly]);
+  }, [filterPart, filterType, filterPyq, filterDifficulty, filterCategory, filterLevel, filterStream, filterCleanupOnly, debouncedSearchQuery, debouncedSearchTopic, filterInvalidOnly]);
 
   useEffect(() => {
     fetchQuestions(currentPage);
@@ -2448,10 +2789,14 @@ export default function AdminExamQuestions() {
         </div>
         
         <div className="flex flex-wrap items-center gap-2">
-          {/* Standard Bulk Upload Pills */}
+          {/* Standard Bulk Upload & Cleanup Export Pills */}
           <div className="flex items-center gap-1 bg-muted/65 p-0.5 rounded-lg border border-black/5">
             <Button variant="ghost" size="sm" onClick={downloadSampleCSV} className="text-[11px] h-7 px-2.5 gap-1 hover:bg-white rounded text-muted-foreground hover:text-foreground">
-              <Download className="w-3 h-3" /> Sample CSV
+              <Download className="w-3 h-3" /> Master CSV
+            </Button>
+            <div className="w-[1px] h-3 bg-border/60" />
+            <Button variant="ghost" size="sm" onClick={handleExportCsv} disabled={exportingCsv} className="text-[11px] h-7 px-2.5 gap-1 hover:bg-white rounded text-primary font-semibold">
+              {exportingCsv ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />} Export Filtered
             </Button>
             <div className="w-[1px] h-3 bg-border/60" />
             <input type="file" accept=".csv" ref={fileInputRef} onChange={handleCSVUpload} className="hidden" />
@@ -2635,17 +2980,86 @@ export default function AdminExamQuestions() {
               </div>
 
               <div>
-                <Label className="text-[10px] text-[#262626]/60 font-semibold">PYQ Tag</Label>
+                <Label className="text-[10px] text-[#262626]/60 font-semibold">Category</Label>
+                <Select 
+                  key={`${editingId}-${newQuestion.question_category}`}
+                  value={newQuestion.question_category || 'ORIGINAL'} 
+                  onValueChange={(val: any) => setNewQuestion({...newQuestion, question_category: val})}
+                >
+                  <SelectTrigger className="h-8 text-xs bg-white mt-1"><SelectValue placeholder="Category" /></SelectTrigger>
+                  <SelectContent className="max-h-52 overflow-y-auto">
+                    {CATEGORY_OPTIONS.map(cat => (
+                      <SelectItem key={cat.id} value={cat.id}>{cat.shortLabel}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <Label className="text-[10px] text-[#262626]/60 font-semibold">Level</Label>
+                  <Select 
+                    key={`${editingId}-${newQuestion.level}`}
+                    value={newQuestion.level || '__NONE__'} 
+                    onValueChange={(val: string) => setNewQuestion({...newQuestion, level: val === '__NONE__' ? '' : val})}
+                  >
+                    <SelectTrigger className="h-8 text-xs bg-white mt-1"><SelectValue placeholder="Level" /></SelectTrigger>
+                    <SelectContent className="max-h-52 overflow-y-auto">
+                      <SelectItem value="__NONE__">Unassigned</SelectItem>
+                      {LEVEL_OPTIONS.map(lvl => (
+                        <SelectItem key={lvl} value={lvl}>{lvl}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <Label className="text-[10px] text-[#262626]/60 font-semibold">PYQ Relevance</Label>
+                  <Select 
+                    key={`${editingId}-${newQuestion.pyq_relevance}`}
+                    value={newQuestion.pyq_relevance || '__NONE__'} 
+                    onValueChange={(val: string) => setNewQuestion({...newQuestion, pyq_relevance: val === '__NONE__' ? '' : val})}
+                  >
+                    <SelectTrigger className="h-8 text-xs bg-white mt-1"><SelectValue placeholder="Relevance" /></SelectTrigger>
+                    <SelectContent className="max-h-52 overflow-y-auto">
+                      <SelectItem value="__NONE__">None</SelectItem>
+                      {RELEVANCE_OPTIONS.map(rel => (
+                        <SelectItem key={rel} value={rel}>{rel}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div>
+                <Label className="text-[10px] text-[#262626]/60 font-semibold">Stream / Discipline</Label>
+                <Select 
+                  key={`${editingId}-${newQuestion.stream}`}
+                  value={newQuestion.stream || '__NONE__'} 
+                  onValueChange={(val: string) => setNewQuestion({...newQuestion, stream: val === '__NONE__' ? '' : val})}
+                >
+                  <SelectTrigger className="h-8 text-xs bg-white mt-1"><SelectValue placeholder="Select Stream" /></SelectTrigger>
+                  <SelectContent className="max-h-56 overflow-y-auto">
+                    <SelectItem value="__NONE__">Unassigned</SelectItem>
+                    {STREAM_OPTIONS.map(st => (
+                      <SelectItem key={st} value={st}>{st}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label className="text-[10px] text-[#262626]/60 font-semibold">PYQ Years / Tag</Label>
                 <Input 
                   value={newQuestion.pyq_tag || ''} 
                   onChange={(e) => setNewQuestion({...newQuestion, pyq_tag: e.target.value})}
-                  placeholder="e.g. CEED 2022"
+                  placeholder="e.g. CEED 2024 or NID 2022"
                   className="h-8 text-xs mt-1 bg-white" 
                 />
               </div>
 
               <div>
-                <Label className="text-[10px] text-[#262626]/60 font-semibold">Topics / Tags</Label>
+                <Label className="text-[10px] text-[#262626]/60 font-semibold">Focus Area / Topics</Label>
                 <div className="mt-1 flex flex-wrap gap-1 p-1.5 bg-white rounded-lg border border-black/10 focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/10 transition-all min-h-[34px]">
                   {newQuestionTopics.map((tag) => (
                     <span key={tag} className="inline-flex items-center gap-0.5 bg-primary/10 text-primary text-[10px] px-1.5 py-0.5 rounded-md font-medium border border-primary/20">
@@ -2727,6 +3141,115 @@ export default function AdminExamQuestions() {
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* Collapsible Studio Guidance & Rich Metadata (V2) */}
+            <div className="border border-black/5 rounded-xl bg-background/35 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowStudioMetadata(prev => !prev)}
+                className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-[#262626]/75 hover:bg-black/5 transition-colors"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-primary" />
+                  Studio Guidance, Context Card & PYQ Metadata (Optional)
+                </span>
+                <span className="text-[10px] text-primary font-semibold">{showStudioMetadata ? 'Hide' : 'Expand'}</span>
+              </button>
+              {showStudioMetadata && (
+                <div className="p-4 pt-2 border-t border-black/5 grid grid-cols-1 md:grid-cols-2 gap-3 bg-white/60">
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">External Question ID</Label>
+                    <Input
+                      value={newQuestion.external_id || ''}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, external_id: e.target.value })}
+                      placeholder="e.g. B01-Q01 or CA-B-Q75"
+                      className="h-8 text-xs mt-1 bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">Primary Topic</Label>
+                    <Input
+                      value={newQuestion.topic || ''}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, topic: e.target.value })}
+                      placeholder="e.g. Material vocabulary"
+                      className="h-8 text-xs mt-1 bg-white"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">Show (Expected Deliverable)</Label>
+                    <Input
+                      value={newQuestion.show_deliverable || ''}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, show_deliverable: e.target.value })}
+                      placeholder="e.g. Two labelled shade sketches and a brief definition of each term."
+                      className="h-8 text-xs mt-1 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">What It Tests</Label>
+                    <Textarea
+                      value={newQuestion.what_it_tests || ''}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, what_it_tests: e.target.value })}
+                      placeholder="Assessment intent..."
+                      className="min-h-[64px] text-xs mt-1 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">Best Approach (Model Strategy)</Label>
+                    <Textarea
+                      value={newQuestion.best_approach || ''}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, best_approach: e.target.value })}
+                      placeholder="Step-by-step solving approach..."
+                      className="min-h-[64px] text-xs mt-1 bg-white"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">Evaluation Criteria (comma separated)</Label>
+                    <Input
+                      value={(newQuestion.evaluation_criteria || []).join(', ')}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, evaluation_criteria: splitCommaTags(e.target.value) })}
+                      placeholder="e.g. Accuracy of definitions, Clarity of visual example, Quality of annotation"
+                      className="h-8 text-xs mt-1 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">Context Card (Current Affairs Slug)</Label>
+                    <Input
+                      value={newQuestion.context_card || ''}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, context_card: e.target.value })}
+                      placeholder="e.g. ROAD, PLASTIC (leave blank for None)"
+                      className="h-8 text-xs mt-1 bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">PYQ Years (comma separated)</Label>
+                    <Input
+                      value={(newQuestion.pyq_years || []).join(', ')}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, pyq_years: splitCommaTags(e.target.value) })}
+                      placeholder="e.g. NID 2021, NID 2022"
+                      className="h-8 text-xs mt-1 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">Related PYQs (Text)</Label>
+                    <Input
+                      value={newQuestion.related_pyqs || ''}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, related_pyqs: e.target.value })}
+                      placeholder="e.g. NID 2021: Strategy terminology; NID 2022: ..."
+                      className="h-8 text-xs mt-1 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-[#262626]/60 font-semibold">Related PYQ IDs (comma separated)</Label>
+                    <Input
+                      value={(newQuestion.related_pyq_ids || []).join(', ')}
+                      onChange={(e) => setNewQuestion({ ...newQuestion, related_pyq_ids: splitCommaTags(e.target.value) })}
+                      placeholder="e.g. NID2021-08-Q01, NID2022-01-Q02"
+                      className="h-8 text-xs mt-1 bg-white font-mono"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Options Management (Only for MCQ/MSQ/NAT) */}
@@ -2877,6 +3400,43 @@ export default function AdminExamQuestions() {
                   <SelectItem value="High">High</SelectItem>
                 </SelectContent>
               </Select>
+              <Select value={filterCategory} onValueChange={(val) => setFilterCategory(val)}>
+                <SelectTrigger className="h-8 text-xs bg-white border-black/10 rounded-lg w-full sm:w-32"><SelectValue placeholder="Category" /></SelectTrigger>
+                <SelectContent className="max-h-52 overflow-y-auto min-w-[160px]">
+                  <SelectItem value="ALL">Category (All)</SelectItem>
+                  {CATEGORY_OPTIONS.map(c => (
+                    <SelectItem key={c.id} value={c.id}>{c.shortLabel}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={filterLevel} onValueChange={(val) => setFilterLevel(val)}>
+                <SelectTrigger className="h-8 text-xs bg-white border-black/10 rounded-lg w-full sm:w-28"><SelectValue placeholder="Level" /></SelectTrigger>
+                <SelectContent className="max-h-52 overflow-y-auto min-w-[120px]">
+                  <SelectItem value="ALL">Level (All)</SelectItem>
+                  {LEVEL_OPTIONS.map(l => (
+                    <SelectItem key={l} value={l}>{l}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={filterStream} onValueChange={(val) => setFilterStream(val)}>
+                <SelectTrigger className="h-8 text-xs bg-white border-black/10 rounded-lg w-full sm:w-36"><SelectValue placeholder="Stream" /></SelectTrigger>
+                <SelectContent className="max-h-56 overflow-y-auto min-w-[200px]">
+                  <SelectItem value="ALL">Stream (All)</SelectItem>
+                  {STREAM_OPTIONS.map(s => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                variant={filterCleanupOnly ? "default" : "outline"}
+                onClick={() => setFilterCleanupOnly(prev => !prev)}
+                className={`h-8 text-xs rounded-lg px-2.5 ${filterCleanupOnly ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-white border-black/10 text-foreground/70'}`}
+                title="Show questions missing Stream or Level for gradual cleanup"
+              >
+                Needs Cleanup
+              </Button>
             </div>
           </div>
 
@@ -3195,6 +3755,12 @@ export default function AdminExamQuestions() {
                       <span className="text-xs font-bold bg-primary/10 text-primary px-2 py-1 rounded">Part {bq.part}</span>
                       <span className="text-xs font-bold bg-black/5 text-foreground/70 px-2 py-1 rounded">{bq.type}</span>
                       <span className="text-xs font-bold bg-black/5 text-foreground/70 px-2 py-1 rounded capitalize">{bq.difficulty}</span>
+                      {bq.external_id && <span className="text-xs font-mono font-bold bg-slate-100 text-slate-800 px-2 py-1 rounded">{bq.external_id}</span>}
+                      {bq.level && <span className="text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-1 rounded">{bq.level}</span>}
+                      {bq.stream && <span className="text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-1 rounded">{bq.stream}</span>}
+                      {bq.question_category && <span className="text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2 py-1 rounded">{bq.question_category}</span>}
+                      {bq._matchType === 'uuid' && <span className="text-xs font-bold bg-amber-100 text-amber-800 px-2 py-1 rounded">UUID Patch</span>}
+                      {bq._matchType === 'external_id' && <span className="text-xs font-bold bg-amber-100 text-amber-800 px-2 py-1 rounded">ID Patch</span>}
                       {bq.is_ai_solved && (
                         <span className={`text-xs font-bold px-2 py-1 rounded flex items-center gap-1 ${
                           bq.confidence_score === 'HIGH' ? 'bg-violet-100 text-violet-800 border border-violet-200' :

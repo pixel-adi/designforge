@@ -5,6 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Upload, FileText, CheckCircle2, AlertCircle, Loader2, Download, Folder, RefreshCw, Sparkles, Check, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import {
+  splitCommaTags,
+  mergeUniqueTags,
+  inferQuestionCategory,
+  getRowValIgnoreCase,
+} from "@/pages/portal/question-bank/taxonomy";
 
 interface BulkExamUploadModalProps {
   isOpen: boolean;
@@ -164,21 +170,22 @@ export default function BulkExamUploadModal({
   // -------------------------------------------------------------
   const parseRows = (rows: any[], imageFilesMap: Map<string, File> = new Map()) => {
     const parsed = rows.map((row: any, index: number) => {
-      const rawPart = (row["Part"] || "A").toString().trim().toUpperCase();
-      const rawType = (row["Type"] || "").toString().trim().toUpperCase();
-
       const opts: any[] = [];
       for (let i = 1; i <= 4; i++) {
-        const optText = row[`Option ${i}`];
+        const optText = getRowValIgnoreCase(row, [`Option ${i}`, `Option${i}`]);
         if (optText !== undefined && optText !== null && String(optText).trim() !== "") {
+          const isCorr = getRowValIgnoreCase(row, [`Is Correct ${i}`, `IsCorrect${i}`, `Correct ${i}`]);
           opts.push({
             content_text: String(optText).trim(),
-            is_correct: String(row[`Is Correct ${i}`] || "").trim().toUpperCase() === "TRUE"
+            is_correct: String(isCorr || "").trim().toUpperCase() === "TRUE"
           });
         }
       }
 
-      let part: "A" | "B" = rawPart === "B" ? "B" : "A";
+      const rawPart = (getRowValIgnoreCase(row, ["Part", "Section"]) || "").toString().trim().toUpperCase();
+      const rawType = (getRowValIgnoreCase(row, ["Type", "Question Type"]) || "").toString().trim().toUpperCase();
+
+      let part: "A" | "B" = rawPart === "B" ? "B" : (rawPart === "A" ? "A" : (opts.length > 0 || rawType === "NAT" ? "A" : "B"));
       let type: "MCQ" | "MSQ" | "NAT" | "SUBJECTIVE" = "MCQ";
 
       const isSubjective = 
@@ -190,7 +197,7 @@ export default function BulkExamUploadModal({
         opts.length === 0;
 
       if (isSubjective) {
-        const natAns = row["Option 1"] || row["Answer"] || "";
+        const natAns = getRowValIgnoreCase(row, ["Option 1", "Answer"]) || "";
         if (rawType === "NAT" && natAns) {
           type = "NAT";
           part = "A";
@@ -199,7 +206,7 @@ export default function BulkExamUploadModal({
         } else {
           type = "SUBJECTIVE";
           part = "B";
-          opts.length = 0; // Subjective design questions do not have objective options
+          opts.length = 0;
         }
       } else {
         const correctCount = opts.filter((o: any) => o.is_correct).length;
@@ -215,29 +222,72 @@ export default function BulkExamUploadModal({
         }
       }
 
-      const rawDiff = (row["Difficulty"] || "Medium").toLowerCase().trim();
+      const rawDiff = (getRowValIgnoreCase(row, ["Difficulty"]) || "Medium").toLowerCase().trim();
       let difficulty = "Medium";
       if (rawDiff === "low" || rawDiff === "easy") difficulty = "Low";
       if (rawDiff === "high" || rawDiff === "hard") difficulty = "High";
 
-      const rawMarks = parseFloat(row["Marks"]);
+      const rawMarks = parseFloat(getRowValIgnoreCase(row, ["Marks"]) || "");
       let marks = !isNaN(rawMarks) && rawMarks > 0 ? rawMarks : (part === "B" ? 50 : 2);
 
-      const mediaFilename = (row["media_filename"] || "").trim();
+      const mediaFilename = (getRowValIgnoreCase(row, ["media_filename", "Question Image", "QuestionImage"]) || "").trim();
       const hasLocalImage = mediaFilename && imageFilesMap.has(mediaFilename.toLowerCase());
+
+      const externalId = (getRowValIgnoreCase(row, ["ID", "External ID"]) || "").trim();
+      const level = (getRowValIgnoreCase(row, ["Level"]) || "").trim();
+      const stream = (getRowValIgnoreCase(row, ["Stream"]) || "").trim();
+      const topic = (getRowValIgnoreCase(row, ["Topic"]) || "").trim();
+      const focusAreaTags = splitCommaTags(getRowValIgnoreCase(row, ["Focus Area"]));
+      const studioTopicTags = splitCommaTags(getRowValIgnoreCase(row, ["PYQ Tags", "Topics (comma separated)", "Topics"]));
+      const mergedTopics = mergeUniqueTags(topic ? [topic] : [], focusAreaTags, studioTopicTags);
+      const showDeliverable = (getRowValIgnoreCase(row, ["Show"]) || "").trim();
+      const whatItTests = (getRowValIgnoreCase(row, ["What It Tests"]) || "").trim();
+      const bestApproach = (getRowValIgnoreCase(row, ["Best Approach"]) || "").trim();
+      const evalCriteria = splitCommaTags(getRowValIgnoreCase(row, ["Evaluation Criteria"]));
+      const rawCtx = (getRowValIgnoreCase(row, ["Context Card"]) || "").trim();
+      const contextCard = rawCtx && rawCtx.toLowerCase() !== "none" ? rawCtx : "";
+      const pyqRelevance = (getRowValIgnoreCase(row, ["PYQ Relevance"]) || "").trim();
+      const pyqYears = splitCommaTags(getRowValIgnoreCase(row, ["PYQ Years"]));
+      const legacyPyqTag = (getRowValIgnoreCase(row, ["PYQ Tag"]) || "").trim();
+      const relatedPyqs = (getRowValIgnoreCase(row, ["Related PYQs"]) || "").trim();
+      const relatedPyqIds = splitCommaTags(getRowValIgnoreCase(row, ["Related PYQ IDs"]));
+
+      const category = inferQuestionCategory({
+        explicitCategory: getRowValIgnoreCase(row, ["Category"]),
+        externalId,
+        contextCard,
+        pyqTag: legacyPyqTag,
+        pyqYears,
+        hasLevelOrStream: Boolean(level || stream)
+      });
+
+      const resolvedPyqTag = legacyPyqTag || (category === "PYQ" && pyqYears.length > 0 ? pyqYears[0] : "") || (category === "CURRENT_AFFAIRS" ? "Current Affairs" : "");
 
       return {
         _tempId: `bulk-exam-q-${index}-${Date.now()}`,
+        external_id: externalId,
         part,
         type,
-        content_text: row["Content Text"] || row["Question"] || "",
+        question_category: category,
+        level,
+        stream,
+        topic,
+        focus_area: mergedTopics,
+        content_text: getRowValIgnoreCase(row, ["Content Text", "Question"]) || "",
+        show_deliverable: showDeliverable,
+        what_it_tests: whatItTests,
+        best_approach: bestApproach,
+        evaluation_criteria: evalCriteria,
+        context_card: contextCard,
+        pyq_relevance: pyqRelevance,
+        pyq_years: pyqYears,
+        related_pyqs: relatedPyqs,
+        related_pyq_ids: relatedPyqIds,
         marks,
         difficulty,
         options: opts,
-        topics: row["Topics (comma separated)"]
-          ? row["Topics (comma separated)"].split(",").map((t: string) => t.trim()).filter(Boolean)
-          : [],
-        pyq_tag: (row["PYQ Tag"] || "").trim(),
+        topics: mergedTopics,
+        pyq_tag: resolvedPyqTag,
         media_filename: mediaFilename,
         has_local_image: hasLocalImage
       };
@@ -373,10 +423,25 @@ export default function BulkExamUploadModal({
         const { data: qData, error: qErr } = await supabase
           .from("exam_questions")
           .insert({
+            external_id: q.external_id || null,
             type: q.type,
             part: q.part,
+            question_category: q.question_category || "ORIGINAL",
+            level: q.level || null,
+            stream: q.stream || null,
+            topic: q.topic || null,
+            focus_area: q.focus_area && q.focus_area.length > 0 ? q.focus_area : null,
             difficulty: q.difficulty,
             content_text: q.content_text,
+            show_deliverable: q.show_deliverable || null,
+            what_it_tests: q.what_it_tests || null,
+            best_approach: q.best_approach || null,
+            evaluation_criteria: q.evaluation_criteria && q.evaluation_criteria.length > 0 ? q.evaluation_criteria : null,
+            context_card: q.context_card || null,
+            pyq_relevance: q.pyq_relevance || null,
+            pyq_years: q.pyq_years && q.pyq_years.length > 0 ? q.pyq_years : null,
+            related_pyqs: q.related_pyqs || null,
+            related_pyq_ids: q.related_pyq_ids && q.related_pyq_ids.length > 0 ? q.related_pyq_ids : null,
             media_url: finalMediaUrl,
             topics: q.topics || [],
             pyq_tag: q.pyq_tag || null

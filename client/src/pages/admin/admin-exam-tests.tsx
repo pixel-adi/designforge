@@ -540,9 +540,12 @@ export default function AdminExamTests() {
           available = available.filter(q => q.difficulty === targetDifficulty);
         }
 
-        // 2. PYQ filter
+        // 2. PYQ filter (exclude Current Affairs / Drills even if tagged)
         if (isPyqOnly) {
-          available = available.filter(q => Boolean(q.pyq_tag && q.pyq_tag.trim().length > 0));
+          available = available.filter(q => {
+            if (q.question_category && q.question_category !== 'PYQ') return false;
+            return Boolean(q.pyq_tag && q.pyq_tag.trim().length > 0);
+          });
         }
 
         // 3. Exam Tag filter (NID / CEED / UCEED)
@@ -2115,7 +2118,7 @@ export default function AdminExamTests() {
       if (pickerTypeFilter !== "ALL" && q.type !== pickerTypeFilter) return false;
       if (pickerDiffFilter !== "ALL" && q.difficulty !== pickerDiffFilter) return false;
       if (pickerTopicFilter && !q.topics?.some((t: any) => t.toLowerCase().includes(pickerTopicFilter.toLowerCase()))) return false;
-      if (pickerPyqOnly && !q.pyq_tag) return false;
+      if (pickerPyqOnly && (!q.pyq_tag || (q.question_category && q.question_category !== 'PYQ'))) return false;
       if (pickerExamTagFilter !== "ALL") {
         const tagUpper = pickerExamTagFilter.toUpperCase();
         const hasTagInPyq = (q.pyq_tag || '').toUpperCase().includes(tagUpper);

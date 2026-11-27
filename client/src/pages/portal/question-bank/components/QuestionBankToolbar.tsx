@@ -9,8 +9,10 @@ import {
   QuestionType, 
   QuestionDifficulty, 
   PracticeStatusFilter,
-  QuestionItem
+  QuestionItem,
+  CategoryFilter
 } from '../types';
+import { LEVEL_OPTIONS, STREAM_OPTIONS, CATEGORY_OPTIONS } from '../taxonomy';
 
 export interface QuestionBankToolbarProps {
   filters: QuestionBankFilters;
@@ -226,6 +228,37 @@ export const QuestionBankToolbar: React.FC<QuestionBankToolbarProps> = ({
       category: 'Difficulty',
       label: filters.difficulty,
       onRemove: () => onFilterChange('difficulty', 'all'),
+      variant: 'default',
+    });
+  }
+
+  if (filters.category && filters.category !== 'all') {
+    const matchedCat = CATEGORY_OPTIONS.find(c => c.id === filters.category);
+    activeFilterChips.push({
+      id: 'category',
+      category: 'Category',
+      label: matchedCat ? matchedCat.shortLabel : filters.category,
+      onRemove: () => onFilterChange('category', 'all'),
+      variant: 'default',
+    });
+  }
+
+  if (filters.level && filters.level !== 'all') {
+    activeFilterChips.push({
+      id: 'level',
+      category: 'Level',
+      label: filters.level,
+      onRemove: () => onFilterChange('level', 'all'),
+      variant: 'default',
+    });
+  }
+
+  if (filters.stream && filters.stream !== 'all') {
+    activeFilterChips.push({
+      id: 'stream',
+      category: 'Stream',
+      label: filters.stream,
+      onRemove: () => onFilterChange('stream', 'all'),
       variant: 'default',
     });
   }
@@ -553,6 +586,58 @@ export const QuestionBankToolbar: React.FC<QuestionBankToolbarProps> = ({
                     <option value="Medium">Medium Difficulty</option>
                     <option value="High">High Difficulty</option>
                   </select>
+                </div>
+
+                {/* Category (PYQ / Current Affairs / Drills) */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black uppercase tracking-wider text-foreground/50 block">
+                    Question Category
+                  </label>
+                  <select
+                    value={filters.category || 'all'}
+                    onChange={(e) => onFilterChange('category', e.target.value as CategoryFilter)}
+                    className="w-full h-8 px-2.5 rounded-lg border border-neutral-200 bg-white text-xs font-semibold text-foreground/80 focus:outline-none"
+                  >
+                    <option value="all">All Categories</option>
+                    {CATEGORY_OPTIONS.map(c => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Level & Stream */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase tracking-wider text-foreground/50 block">
+                      Level
+                    </label>
+                    <select
+                      value={filters.level || 'all'}
+                      onChange={(e) => onFilterChange('level', e.target.value)}
+                      className="w-full h-8 px-2 rounded-lg border border-neutral-200 bg-white text-xs font-semibold text-foreground/80 focus:outline-none"
+                    >
+                      <option value="all">All Levels</option>
+                      {LEVEL_OPTIONS.map(lvl => (
+                        <option key={lvl} value={lvl}>{lvl}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase tracking-wider text-foreground/50 block">
+                      Stream
+                    </label>
+                    <select
+                      value={filters.stream || 'all'}
+                      onChange={(e) => onFilterChange('stream', e.target.value)}
+                      className="w-full h-8 px-2 rounded-lg border border-neutral-200 bg-white text-xs font-semibold text-foreground/80 focus:outline-none"
+                    >
+                      <option value="all">All Streams</option>
+                      {STREAM_OPTIONS.map(st => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 {/* Done Button */}

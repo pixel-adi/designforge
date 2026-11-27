@@ -61,6 +61,30 @@ export const QuestionCardPartB: React.FC<QuestionCardPartBProps> = ({
             </span>
           )}
 
+          {question.level && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-50 text-blue-700 border border-blue-200">
+              {question.level}
+            </span>
+          )}
+
+          {question.stream && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              {question.stream}
+            </span>
+          )}
+
+          {question.question_category === 'CURRENT_AFFAIRS' && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-orange-50 text-orange-700 border border-orange-200">
+              Current Affairs{question.context_card ? ` · ${question.context_card}` : ''}
+            </span>
+          )}
+
+          {question.pyq_relevance && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+              {question.pyq_relevance} PYQ Relevance
+            </span>
+          )}
+
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-100 text-neutral-700">
             <Clock className="w-3 h-3 text-neutral-500" />
             20–25 Mins Target
@@ -126,7 +150,7 @@ export const QuestionCardPartB: React.FC<QuestionCardPartBProps> = ({
       )}
 
       {/* 3. Design Studio Brief Statement */}
-      <div className="space-y-1">
+      <div className="space-y-2">
         <span className="text-[10px] font-black uppercase tracking-wider text-purple-800/80 block">
           Creative Design Brief
         </span>
@@ -136,6 +160,12 @@ export const QuestionCardPartB: React.FC<QuestionCardPartBProps> = ({
             __html: sanitizeHtml((question.content_text || '').replace(/(?:&nbsp;|\u00A0)/g, ' ').replace(/\n/g, '<br/>'))
           }}
         />
+        {question.show_deliverable && (
+          <div className="mt-2 p-2.5 rounded-xl bg-purple-50/60 border border-purple-200/70 text-xs text-purple-950">
+            <span className="font-black uppercase tracking-wider text-[10px] text-purple-700 mr-1.5">Show / Deliverable:</span>
+            <span className="font-medium">{question.show_deliverable}</span>
+          </div>
+        )}
       </div>
 
       {/* 4. Question Visual Media Prompt */}
@@ -180,44 +210,87 @@ export const QuestionCardPartB: React.FC<QuestionCardPartBProps> = ({
         <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-3.5 text-xs text-neutral-900 mt-2">
           <div className="flex items-center gap-2 font-black text-purple-900">
             <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
-            <span>NID & CEED 5-Axis Subjective Evaluation Matrix:</span>
+            <span>
+              {question.evaluation_criteria && question.evaluation_criteria.length > 0
+                ? 'Studio Evaluation Criteria & Model Approach:'
+                : 'NID & CEED 5-Axis Subjective Evaluation Matrix:'}
+            </span>
           </div>
 
-          {/* Model Answer / Mentor Notes if present */}
-          {question.sample_answer && (
-            <div className="p-3.5 bg-white rounded-xl border border-purple-200/60 space-y-1.5">
+          {/* What It Tests */}
+          {question.what_it_tests && (
+            <div className="p-3 bg-white rounded-xl border border-purple-200/60 space-y-1">
               <strong className="text-purple-950 font-black block text-[11px] uppercase tracking-wider">
-                Benchmark Model Approach & Sketch Strategy:
+                What This Tests:
               </strong>
-              <p className="text-neutral-700 leading-relaxed [overflow-wrap:anywhere] whitespace-pre-line text-xs font-medium">
-                {question.sample_answer.replace(/(?:&nbsp;|\u00A0)/g, ' ')}
+              <p className="text-neutral-700 leading-relaxed whitespace-pre-line text-xs font-medium">
+                {question.what_it_tests}
               </p>
             </div>
           )}
 
-          {/* 5-Axis Criteria Matrix */}
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[10.5px]">
-            <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
-              <strong className="text-purple-950 block font-bold">1. Critical Thinking (20%)</strong>
-              <p className="text-neutral-600">Addressing the root ergonomic and practical challenge.</p>
+          {/* Best Approach / Model Answer */}
+          {(question.best_approach || question.sample_answer || question.solution_text) && (
+            <div className="p-3.5 bg-white rounded-xl border border-purple-200/60 space-y-1.5">
+              <strong className="text-purple-950 font-black block text-[11px] uppercase tracking-wider">
+                Best Approach & Sketch Strategy:
+              </strong>
+              <p className="text-neutral-700 leading-relaxed [overflow-wrap:anywhere] whitespace-pre-line text-xs font-medium">
+                {(question.best_approach || question.sample_answer || question.solution_text || '').replace(/(?:&nbsp;|\u00A0)/g, ' ')}
+              </p>
             </div>
-            <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
-              <strong className="text-purple-950 block font-bold">2. Ideation (20%)</strong>
-              <p className="text-neutral-600">Originality and departure from common generic shapes.</p>
+          )}
+
+          {/* Dynamic Evaluation Criteria (when provided) OR Default 5-Axis Criteria Matrix */}
+          {question.evaluation_criteria && question.evaluation_criteria.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
+              {question.evaluation_criteria.map((criterion, idx) => (
+                <div key={idx} className="p-2.5 bg-white rounded-lg border border-purple-100 flex items-start gap-2">
+                  <Check className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
+                  <span className="font-semibold text-neutral-800">{criterion}</span>
+                </div>
+              ))}
             </div>
-            <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
-              <strong className="text-purple-950 block font-bold">3. Storytelling (20%)</strong>
-              <p className="text-neutral-600">User scenario context and sequence of interaction.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[10.5px]">
+              <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
+                <strong className="text-purple-950 block font-bold">1. Critical Thinking (20%)</strong>
+                <p className="text-neutral-600">Addressing the root ergonomic and practical challenge.</p>
+              </div>
+              <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
+                <strong className="text-purple-950 block font-bold">2. Ideation (20%)</strong>
+                <p className="text-neutral-600">Originality and departure from common generic shapes.</p>
+              </div>
+              <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
+                <strong className="text-purple-950 block font-bold">3. Storytelling (20%)</strong>
+                <p className="text-neutral-600">User scenario context and sequence of interaction.</p>
+              </div>
+              <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
+                <strong className="text-purple-950 block font-bold">4. Feasibility (20%)</strong>
+                <p className="text-neutral-600">Realistic materials, manufacturing and joinery details.</p>
+              </div>
+              <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
+                <strong className="text-purple-950 block font-bold">5. Representation (20%)</strong>
+                <p className="text-neutral-600">Perspective accuracy, linework quality, and neat callouts.</p>
+              </div>
             </div>
-            <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
-              <strong className="text-purple-950 block font-bold">4. Feasibility (20%)</strong>
-              <p className="text-neutral-600">Realistic materials, manufacturing and joinery details.</p>
+          )}
+
+          {/* Related PYQs & Years */}
+          {(question.related_pyqs || (question.pyq_years && question.pyq_years.length > 0)) && (
+            <div className="p-3 bg-white/80 rounded-xl border border-purple-100 space-y-1 text-[11px] text-neutral-700">
+              {question.pyq_years && question.pyq_years.length > 0 && (
+                <p>
+                  <strong className="text-purple-950">PYQ Years:</strong> {question.pyq_years.join(', ')}
+                </p>
+              )}
+              {question.related_pyqs && (
+                <p>
+                  <strong className="text-purple-950">Related PYQs:</strong> {question.related_pyqs}
+                </p>
+              )}
             </div>
-            <div className="p-2.5 bg-white rounded-lg border border-purple-100 space-y-1">
-              <strong className="text-purple-950 block font-bold">5. Representation (20%)</strong>
-              <p className="text-neutral-600">Perspective accuracy, linework quality, and neat callouts.</p>
-            </div>
-          </div>
+          )}
         </div>
       )}
     </div>
