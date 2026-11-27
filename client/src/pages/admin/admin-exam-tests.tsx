@@ -142,7 +142,7 @@ export default function AdminExamTests() {
 
   // Quick Gen Modal State with Level Isolation, PYQ & Current Affairs Policy
   const [quickGenOpen, setQuickGenOpen] = useState(false);
-  const [quickGenDiff, setQuickGenDiff] = useState("Medium");
+  const [quickGenDiff, setQuickGenDiff] = useState("ALL");
   const [quickGenSource, setQuickGenSource] = useState<"all" | "pyq_only">("all");
   const [quickGenExamTag, setQuickGenExamTag] = useState<string>("ALL");
   const [quickGenLevel, setQuickGenLevel] = useState<ProgramLevelTarget>("bachelors");
@@ -608,7 +608,7 @@ export default function AdminExamTests() {
     const usedIds = await getOtherTestsQuestionIds();
 
     for (const sec of template.sections) {
-      const { data: qData } = await supabase.from('exam_questions').select('*').eq('part', sec.part);
+      const { data: qData } = await supabase.from('exam_questions').select('*').eq('part', sec.part).limit(5000);
       const bank = (qData || []).filter(q => !usedIds.has(q.id));
 
       for (const [type, requiredCount] of Object.entries(sec.requirements)) {
@@ -632,9 +632,11 @@ export default function AdminExamTests() {
           const tagUpper = examTag.toUpperCase();
           available = available.filter(q => {
             const pyqMatch = (q.pyq_tag || '').toUpperCase().includes(tagUpper);
+            const pyqYearsMatch = Array.isArray(q.pyq_years) && q.pyq_years.some((y: string) => y.toUpperCase().includes(tagUpper));
+            const extMatch = (q.external_id || '').toUpperCase().includes(tagUpper);
             const topicMatch = Array.isArray(q.topics) && q.topics.some((t: string) => t.toUpperCase().includes(tagUpper));
             const textMatch = (q.content_text || '').toUpperCase().includes(tagUpper);
-            return pyqMatch || topicMatch || textMatch;
+            return pyqMatch || pyqYearsMatch || extMatch || topicMatch || textMatch;
           });
         }
 
