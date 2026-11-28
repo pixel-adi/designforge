@@ -1420,67 +1420,73 @@ export default function AdminPartBEvaluations() {
       let successCount = 0;
       const failureErrors: string[] = [];
 
+      const BATCH_CONCURRENCY = 2;
       setBatchProgress({
         current: 0,
         total: responses.length,
-        currentQuestion: `Evaluating ${responses.length} questions in parallel...`
+        currentQuestion: `Evaluating ${responses.length} questions (up to ${BATCH_CONCURRENCY} at a time)...`
       });
 
-      await Promise.allSettled(
-        responses.map(async (resp, i) => {
-          const q = questions.find(item => item.id === resp.question_id);
-          if (!q) return;
+      const evaluateOne = async (resp: (typeof responses)[number], i: number) => {
+        const q = questions.find(item => item.id === resp.question_id);
+        if (!q) return;
 
-          const fileUrls = parseFileUrls(resp.file_url);
-          const activeFileUrl = fileUrls.length > 0 ? normalizeSubmissionUrl(fileUrls[0]).url : null;
-          const qMaxMarks = getQuestionMaxMarks(q);
+        const fileUrls = parseFileUrls(resp.file_url);
+        const activeFileUrl = fileUrls.length > 0 ? normalizeSubmissionUrl(fileUrls[0]).url : null;
+        const qMaxMarks = getQuestionMaxMarks(q);
 
-          try {
-            const result = await evaluatePartBWithAI({
-              questionText: q.content_text || "",
-              questionMediaUrl: q.media_url ? resolveQuestionMediaUrl(q.media_url) : null,
-              candidateFileUrl: activeFileUrl,
-              candidateAnswerText: resp.answer_text,
-              maxMarks: qMaxMarks,
-              provider: activeAiProvider,
-              openaiKey: configOpenaiKey.trim() || undefined,
-              openaiModel: configOpenaiModel,
-              geminiKey: configGeminiKey.trim() || undefined,
-              geminiModel: configGeminiModel,
-            });
+        try {
+          const result = await evaluatePartBWithAI({
+            questionText: q.content_text || "",
+            questionMediaUrl: q.media_url ? resolveQuestionMediaUrl(q.media_url) : null,
+            candidateFileUrl: activeFileUrl,
+            candidateAnswerText: resp.answer_text,
+            maxMarks: qMaxMarks,
+            provider: activeAiProvider,
+            openaiKey: configOpenaiKey.trim() || undefined,
+            openaiModel: configOpenaiModel,
+            geminiKey: configGeminiKey.trim() || undefined,
+            geminiModel: configGeminiModel,
+          });
 
-            updatedResponses[i] = {
-              ...resp,
-              marks_awarded: result.marks_awarded,
-              rubric_marks: result.rubric_marks,
-              mentor_comments: result.mentor_comments,
-              mentor_improvements: result.mentor_improvements || resp.mentor_improvements
-            };
-            successCount++;
+          updatedResponses[i] = {
+            ...resp,
+            marks_awarded: result.marks_awarded,
+            rubric_marks: result.rubric_marks,
+            mentor_comments: result.mentor_comments,
+            mentor_improvements: result.mentor_improvements || resp.mentor_improvements
+          };
+          successCount++;
 
-            // Save to database
-            await supabase.from('exam_responses').update({
-              marks_awarded: result.marks_awarded,
-              rubric_marks: result.rubric_marks,
-              mentor_comments: result.mentor_comments,
-              mentor_improvements: result.mentor_improvements || null,
-              ai_evaluated: true
-            }).eq('id', resp.id);
+          // Save to database
+          await supabase.from('exam_responses').update({
+            marks_awarded: result.marks_awarded,
+            rubric_marks: result.rubric_marks,
+            mentor_comments: result.mentor_comments,
+            mentor_improvements: result.mentor_improvements || null,
+            ai_evaluated: true
+          }).eq('id', resp.id);
 
-          } catch (qErr: any) {
-            const errMsg = qErr?.message || String(qErr);
-            failureErrors.push(`Question ${i + 1}: ${errMsg}`);
-            console.error(`AI failed for question ${i + 1}:`, qErr);
-          } finally {
-            completedCount++;
-            setBatchProgress({
-              current: completedCount,
-              total: responses.length,
-              currentQuestion: `Evaluated ${completedCount} of ${responses.length} questions...`
-            });
-          }
-        })
-      );
+        } catch (qErr: any) {
+          const errMsg = qErr?.message || String(qErr);
+          failureErrors.push(`Question ${i + 1}: ${errMsg}`);
+          console.error(`AI failed for question ${i + 1}:`, qErr);
+        } finally {
+          completedCount++;
+          setBatchProgress({
+            current: completedCount,
+            total: responses.length,
+            currentQuestion: `Evaluated ${completedCount} of ${responses.length} questions...`
+          });
+        }
+      };
+
+      for (let start = 0; start < responses.length; start += BATCH_CONCURRENCY) {
+        const chunk = responses.slice(start, start + BATCH_CONCURRENCY);
+        await Promise.allSettled(
+          chunk.map((resp, offset) => evaluateOne(resp, start + offset))
+        );
+      }
 
       setResponses(updatedResponses);
       if (updatedResponses[currentQIndex]) {

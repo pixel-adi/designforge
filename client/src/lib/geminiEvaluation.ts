@@ -232,6 +232,57 @@ export function adjustToWordLimit(text: string, minWords = 25, maxWords = 30): {
 }
 
 /**
+ * Performs a fetch request with an AbortController timeout and automatic retry
+ * with exponential backoff for transient network failures, rate limits (429), and 5xx errors.
+ */
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  providerLabel: string,
+  retries = 2,
+  timeoutMs = 45000
+): Promise<Response> {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+
+      if ((response.status === 429 || response.status >= 500) && attempt < retries) {
+        const delayMs = 800 * Math.pow(2, attempt);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+
+      return response;
+    } catch (err: any) {
+      clearTimeout(timer);
+      lastError = err;
+
+      if (attempt < retries) {
+        const delayMs = 800 * Math.pow(2, attempt);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+    }
+  }
+
+  const isTimeout =
+    lastError instanceof DOMException && lastError.name === "AbortError";
+  const reason = isTimeout
+    ? `Request timed out after ${Math.round(timeoutMs / 1000)}s`
+    : (lastError as any)?.message || "Failed to fetch";
+
+  throw new Error(
+    `${providerLabel} network error (${reason}). Check your internet connection, VPN/ad-blocker, or API key.`
+  );
+}
+
+/**
  * Builds a deeply observant, human-mentor evaluation prompt reflecting 30+ years of NID / IIT IDC studio teaching.
  */
 export function buildMentorEvaluationPrompt(questionText: string, maxMarks: number, maxPerCriteria: number): string {
@@ -384,23 +435,25 @@ export async function evaluatePartBWithGemini(params: {
     }
   };
 
-  let response = await fetch(
+  let response = await fetchWithRetry(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
-    }
+    },
+    "Gemini"
   );
 
   if (!response.ok && model !== "gemini-flash-latest") {
-    response = await fetch(
+    response = await fetchWithRetry(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
-      }
+      },
+      "Gemini"
     );
   }
 
@@ -556,23 +609,27 @@ Return a strictly valid JSON object with EXACTLY these keys:
     });
   }
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${apiKey}`
+  const response = await fetchWithRetry(
+    "https://api.openai.com/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: model || "gpt-4o-mini",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userContent }
+        ],
+        response_format: { type: "json_object" },
+        temperature: 0.4,
+        max_tokens: 1024
+      })
     },
-    body: JSON.stringify({
-      model: model || "gpt-4o-mini",
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userContent }
-      ],
-      response_format: { type: "json_object" },
-      temperature: 0.4,
-      max_tokens: 1024
-    })
-  });
+    "OpenAI"
+  );
 
   if (!response.ok) {
     const errorText = await response.text();
