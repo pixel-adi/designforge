@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { isValidUuid } from '@/lib/utils';
+import { runStartupCacheCleanup, safeSessionSet, safeLocalSet } from '@/lib/cacheManager';
 import { 
   QuestionItem, 
   QuestionOption, 
@@ -193,6 +194,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
   // Load exact exam counts in background and cache with 12h freshness window
   useEffect(() => {
+    runStartupCacheCleanup();
     try {
       const cachedRaw = localStorage.getItem('df_exam_counts_v3') || sessionStorage.getItem('df_exam_counts_v3');
       if (cachedRaw) {
@@ -213,9 +215,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           { count: nidCount },
         ] = await Promise.all([
           supabase.from('exam_questions').select('*', { count: 'exact', head: true }),
-          supabase.from('exam_questions').select('*', { count: 'exact', head: true }).ilike('pyq_tag', '%CEED%'),
-          supabase.from('exam_questions').select('*', { count: 'exact', head: true }).ilike('pyq_tag', '%UCEED%'),
-          supabase.from('exam_questions').select('*', { count: 'exact', head: true }).ilike('pyq_tag', '%NID%'),
+          supabase.from('exam_questions').select('*', { count: 'exact', head: true }).or('pyq_tag.ilike.CEED%,external_id.ilike.CEED%,level.eq.CEED'),
+          supabase.from('exam_questions').select('*', { count: 'exact', head: true }).or('pyq_tag.ilike.%UCEED%,external_id.ilike.UCEED%,level.eq.UCEED'),
+          supabase.from('exam_questions').select('*', { count: 'exact', head: true }).or('pyq_tag.ilike.%NID%,external_id.ilike.NID%,level.eq.B.Des,level.eq.M.Des,level.eq.Both'),
         ]);
 
         const counts = {
@@ -225,11 +227,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           nid: nidCount || 125,
         };
         setExamCounts(counts);
-        try {
-          const payload = JSON.stringify({ counts, timestamp: Date.now() });
-          localStorage.setItem('df_exam_counts_v3', payload);
-          sessionStorage.setItem('df_exam_counts_v3', payload);
-        } catch (e) {}
+        const payload = JSON.stringify({ counts, timestamp: Date.now() });
+        safeLocalSet('df_exam_counts_v3', payload);
+        safeSessionSet('df_exam_counts_v3', payload);
       } catch (err) {
         console.warn('Could not load live exam counts:', err);
       }
@@ -287,7 +287,13 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
       // 3b. Level, Stream & Category filters (only sent when explicitly selected)
       if (filters.level && filters.level !== 'all') {
-        query = query.eq('level', filters.level);
+        if (filters.level === 'M.Des') {
+          query = query.or('level.eq.M.Des,level.eq.Both,pyq_tag.ilike.%M.Des%,pyq_tag.ilike.%MDES%,pyq_tag.ilike.%NID M%,pyq_tag.ilike.CEED%');
+        } else if (filters.level === 'B.Des') {
+          query = query.or('level.eq.B.Des,level.eq.Both,pyq_tag.ilike.%B.Des%,pyq_tag.ilike.%BDES%,pyq_tag.ilike.%NID B%,pyq_tag.ilike.%UCEED%');
+        } else {
+          query = query.eq('level', filters.level);
+        }
       }
       if (filters.stream && filters.stream !== 'all') {
         query = query.eq('stream', filters.stream);
@@ -296,17 +302,17 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         query = query.eq('question_category', filters.category);
       }
 
-      // 4. Exam filter
+      // 4. Exam filter (supports legacy pyq_tag + V2 level/external_id)
       if (filters.exam === 'nid') {
-        query = query.ilike('pyq_tag', '%NID%');
+        query = query.or('pyq_tag.ilike.%NID%,external_id.ilike.NID%,level.eq.B.Des,level.eq.M.Des,level.eq.Both');
       } else if (filters.exam === 'uceed') {
-        query = query.ilike('pyq_tag', '%UCEED%');
+        query = query.or('pyq_tag.ilike.%UCEED%,external_id.ilike.UCEED%,level.eq.UCEED');
       } else if (filters.exam === 'ceed') {
-        query = query.ilike('pyq_tag', '%CEED%');
+        query = query.or('pyq_tag.ilike.CEED%,external_id.ilike.CEED%,level.eq.CEED');
       } else if (filters.exam === 'nift') {
-        query = query.ilike('pyq_tag', '%NIFT%');
+        query = query.or('pyq_tag.ilike.%NIFT%,external_id.ilike.NIFT%,level.eq.NIFT');
       } else if (filters.exam === 'pyq') {
-        query = query.not('pyq_tag', 'is', null);
+        query = query.or('question_category.eq.PYQ,pyq_tag.not.is.null');
       } else if (filters.exam === 'focus') {
         query = query.or('pyq_tag.ilike.%Focus%,pyq_tag.ilike.%Designforge%');
       }
@@ -417,12 +423,19 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
           }
         });
 
-        const effectiveCount = count ?? cachedFilterCount ?? items.length;
+        const effectiveCount =
+          count !== null && count !== undefined
+            ? count
+            : (cachedFilterCount !== undefined ? cachedFilterCount : (items.length < QUESTIONS_PER_PAGE ? from + items.length : totalCount));
         if (count !== null && count !== undefined) {
           filterCountsCacheRef.current.set(filterSignature, count);
         }
 
-        // Store in cache for 0ms instant retrieval
+        // Bounded LRU cache (max 25 pages in memory)
+        if (queryCacheRef.current.size >= 25) {
+          const oldestKey = queryCacheRef.current.keys().next().value;
+          if (oldestKey) queryCacheRef.current.delete(oldestKey);
+        }
         queryCacheRef.current.set(cacheKey, {
           items,
           count: effectiveCount,
@@ -484,14 +497,22 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         if (filters.part !== 'all') nextQuery = nextQuery.eq('part', filters.part);
         if (filters.type !== 'all') nextQuery = nextQuery.eq('type', filters.type);
         if (filters.difficulty !== 'all') nextQuery = nextQuery.eq('difficulty', filters.difficulty);
-        if (filters.level && filters.level !== 'all') nextQuery = nextQuery.eq('level', filters.level);
+        if (filters.level && filters.level !== 'all') {
+          if (filters.level === 'M.Des') {
+            nextQuery = nextQuery.or('level.eq.M.Des,level.eq.Both,pyq_tag.ilike.%M.Des%,pyq_tag.ilike.%MDES%,pyq_tag.ilike.%NID M%,pyq_tag.ilike.CEED%');
+          } else if (filters.level === 'B.Des') {
+            nextQuery = nextQuery.or('level.eq.B.Des,level.eq.Both,pyq_tag.ilike.%B.Des%,pyq_tag.ilike.%BDES%,pyq_tag.ilike.%NID B%,pyq_tag.ilike.%UCEED%');
+          } else {
+            nextQuery = nextQuery.eq('level', filters.level);
+          }
+        }
         if (filters.stream && filters.stream !== 'all') nextQuery = nextQuery.eq('stream', filters.stream);
         if (filters.category && filters.category !== 'all') nextQuery = nextQuery.eq('question_category', filters.category);
-        if (filters.exam === 'nid') nextQuery = nextQuery.ilike('pyq_tag', '%NID%');
-        else if (filters.exam === 'uceed') nextQuery = nextQuery.ilike('pyq_tag', '%UCEED%');
-        else if (filters.exam === 'ceed') nextQuery = nextQuery.ilike('pyq_tag', '%CEED%');
-        else if (filters.exam === 'nift') nextQuery = nextQuery.ilike('pyq_tag', '%NIFT%');
-        else if (filters.exam === 'pyq') nextQuery = nextQuery.not('pyq_tag', 'is', null);
+        if (filters.exam === 'nid') nextQuery = nextQuery.or('pyq_tag.ilike.%NID%,external_id.ilike.NID%,level.eq.B.Des,level.eq.M.Des,level.eq.Both');
+        else if (filters.exam === 'uceed') nextQuery = nextQuery.or('pyq_tag.ilike.%UCEED%,external_id.ilike.UCEED%,level.eq.UCEED');
+        else if (filters.exam === 'ceed') nextQuery = nextQuery.or('pyq_tag.ilike.CEED%,external_id.ilike.CEED%,level.eq.CEED');
+        else if (filters.exam === 'nift') nextQuery = nextQuery.or('pyq_tag.ilike.%NIFT%,external_id.ilike.NIFT%,level.eq.NIFT');
+        else if (filters.exam === 'pyq') nextQuery = nextQuery.or('question_category.eq.PYQ,pyq_tag.not.is.null');
         else if (filters.exam === 'focus') nextQuery = nextQuery.or('pyq_tag.ilike.%Focus%,pyq_tag.ilike.%Designforge%');
 
         const cleanNextTerm = debouncedSearchQuery.trim().replace(/^#+/, '').replace(/[,()]/g, ' ').trim();
@@ -540,9 +561,15 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               nextOptsMap[q.id] = q.exam_options;
             }
           });
+          const nextFilterSig = `${filters.exam}_${filters.part}_${filters.type}_${filters.difficulty}_${filters.domain}_${filters.level || 'all'}_${filters.stream || 'all'}_${filters.category || 'all'}_${filters.practiceStatus}_${debouncedSearchQuery}`;
+          const knownTotal = nCount ?? filterCountsCacheRef.current.get(nextFilterSig) ?? totalCount;
+          if (queryCacheRef.current.size >= 25) {
+            const oldestKey = queryCacheRef.current.keys().next().value;
+            if (oldestKey) queryCacheRef.current.delete(oldestKey);
+          }
           queryCacheRef.current.set(nextCacheKey, {
             items: nData,
-            count: nCount ?? nData.length,
+            count: knownTotal,
             optionsMap: nextOptsMap,
           });
         }

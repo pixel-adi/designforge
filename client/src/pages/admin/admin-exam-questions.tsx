@@ -12,6 +12,7 @@ import Papa from "papaparse";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
 import { sanitizeHtml } from "@/lib/sanitize";
+import { runStartupCacheCleanup, safeSessionSet } from "@/lib/cacheManager";
 import {
   LEVEL_OPTIONS,
   STREAM_OPTIONS,
@@ -225,6 +226,7 @@ export default function AdminExamQuestions() {
 
   // Load Master PYQ tags once independently (cached in sessionStorage for 5m)
   useEffect(() => {
+    runStartupCacheCleanup();
     const loadMasterPyqTags = async () => {
       try {
         const cachedRaw = sessionStorage.getItem('df_master_pyq_tags_v1');
@@ -247,9 +249,7 @@ export default function AdminExamQuestions() {
           });
           const sorted = Array.from(tags).sort();
           setMasterPyqTags(sorted);
-          try {
-            sessionStorage.setItem('df_master_pyq_tags_v1', JSON.stringify({ tags: sorted, ts: Date.now() }));
-          } catch (e) {}
+          safeSessionSet('df_master_pyq_tags_v1', JSON.stringify({ tags: sorted, ts: Date.now() }));
         }
       } catch (e) {
         console.warn("Could not load master pyq tags:", e);

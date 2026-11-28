@@ -179,7 +179,8 @@ export default function AdminExamTests() {
       } else if (extendPresetDays === 'custom') {
         finalExpiresAt = customExtendDate ? new Date(customExtendDate).toISOString() : null;
       } else {
-        const base = testToExtend.expires_at ? new Date(testToExtend.expires_at).getTime() : Date.now();
+        const existingMs = testToExtend.expires_at ? new Date(testToExtend.expires_at).getTime() : 0;
+        const base = Math.max(Date.now(), isNaN(existingMs) ? 0 : existingMs);
         finalExpiresAt = new Date(base + (Number(extendPresetDays) || 7) * 24 * 60 * 60 * 1000).toISOString();
       }
 

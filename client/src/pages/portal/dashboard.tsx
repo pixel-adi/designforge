@@ -15,6 +15,7 @@ import { PortalWeeklyUpdatesModal } from "@/prep-tracker/components/PortalWeekly
 import { ExamCountdownTimer } from "@/prep-tracker/components/ExamCountdownTimer";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { formatScore, resolvePartBMaxMarks, isValidUuid } from "@/lib/utils";
+import { runStartupCacheCleanup, safeSessionSet, safeLocalSet } from "@/lib/cacheManager";
 
 const PortalPrepTrackerSection = lazy(() =>
   import("@/prep-tracker/components/PortalPrepTrackerSection").then(m => ({ default: m.PortalPrepTrackerSection }))
@@ -102,11 +103,12 @@ export default function PortalDashboard() {
   // Dashboard Data
   const [activeTests, setActiveTests] = useState<any[]>(() => {
     if (typeof window !== 'undefined') {
+      runStartupCacheCleanup();
       try {
-        const raw = localStorage.getItem('df_cached_published_tests_v2') || sessionStorage.getItem('df_cached_published_tests_v2');
+        const raw = sessionStorage.getItem('df_cached_published_tests_v3');
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.tests)) return parsed.tests;
+          if (parsed && Date.now() - parsed.ts < 30000 && Array.isArray(parsed.tests)) return parsed.tests;
         }
       } catch (e) {}
     }
@@ -701,14 +703,14 @@ export default function PortalDashboard() {
         }
       };
 
-      // 1. Instant localStorage & sessionStorage cache check for published tests
+      // 1. Short 30s sessionStorage cache check for instant paint while live query runs
       try {
         const cachedTestsRaw = typeof window !== 'undefined'
-          ? (localStorage.getItem('df_cached_published_tests_v2') || sessionStorage.getItem('df_cached_published_tests_v2'))
+          ? sessionStorage.getItem('df_cached_published_tests_v3')
           : null;
         if (cachedTestsRaw) {
           const parsed = JSON.parse(cachedTestsRaw);
-          if (parsed && Date.now() - parsed.ts < 3600000 && Array.isArray(parsed.tests) && parsed.tests.length > 0) {
+          if (parsed && Date.now() - parsed.ts < 30000 && Array.isArray(parsed.tests) && parsed.tests.length > 0) {
             const filtered = parsed.tests.filter((test: any) => {
               if (test.is_custom_practice) return test.created_by_candidate_id === candidateId;
               return matchesEducation(test, normEd);
@@ -762,13 +764,9 @@ export default function PortalDashboard() {
       });
 
       setActiveTests(filteredTests);
-      try {
-        if (tests && tests.length > 0 && typeof window !== 'undefined') {
-          const payload = JSON.stringify({ tests, ts: Date.now() });
-          localStorage.setItem('df_cached_published_tests_v2', payload);
-          sessionStorage.setItem('df_cached_published_tests_v2', payload);
-        }
-      } catch (e) {}
+      if (tests && tests.length > 0) {
+        safeSessionSet('df_cached_published_tests_v3', JSON.stringify({ tests, ts: Date.now() }));
+      }
     } catch (err) {
       console.error(err);
     }
@@ -1087,9 +1085,8 @@ export default function PortalDashboard() {
         testId: testId || ''
       };
 
-      try {
-        sessionStorage.setItem(`df_telemetry_v4_${attemptId}`, JSON.stringify(attemptResult));
-      } catch (e) {}
+      // Save slimmed telemetry to sessionStorage (capped at 3 entries to prevent QuotaExceededError)
+      safeSessionSet(`df_telemetry_v4_${attemptId}`, JSON.stringify(attemptResult), 3, 'df_telemetry_');
 
       setAttemptDetailsMap(prev => ({
         ...prev,
@@ -3650,78 +3647,80 @@ export default function PortalDashboard() {
                       return (
                         <div 
                           key={attempt.id} 
-                          className="bg-white border border-black/5 rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col md:flex-row md:items-center justify-between gap-4"
+                          className="bg-white border border-black/5 rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col xl:flex-row xl:items-center justify-between gap-4 overflow-hidden"
                         >
                           {/* Test Info */}
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                             <div className="w-10 h-10 bg-primary/10 text-primary rounded-xl flex items-center justify-center font-bold text-xs shrink-0">
                               #{attemptNumber}
                             </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <h4 className="font-bold text-base text-[#262626] truncate">{attempt.exam_tests?.title || 'Unknown Test'}</h4>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="font-bold text-sm sm:text-base text-[#262626] break-words">{attempt.exam_tests?.title || 'Unknown Test'}</h4>
                                 <span className="bg-black/5 text-foreground/70 text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0">
                                   Attempt {attemptNumber}
                                 </span>
                               </div>
-                              <p className="text-xs text-foreground/40 font-medium mt-0.5">Completed: {completedDate}</p>
+                              <p className="text-xs text-foreground/40 font-medium mt-0.5 whitespace-nowrap">Completed: {completedDate}</p>
                             </div>
                           </div>
 
-                          {/* Scores & Status (First Level) */}
-                          <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 text-xs shrink-0">
-                            {/* Part A */}
-                            {totalA > 0 && (
-                              <div className="bg-gray-50 border border-black/5 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                                <span className="text-foreground/50 font-bold text-[10px] uppercase tracking-wider">Part A</span>
-                                <span className="font-extrabold text-foreground">{scoreA}/{totalA}</span>
-                                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${partAPercent >= 70 ? 'bg-green-100 text-green-700' : partAPercent >= 40 ? 'bg-orange-100 text-orange-700' : 'bg-red-100 text-red-700'}`}>
-                                  {partAPercent}%
-                                </span>
-                              </div>
-                            )}
+                          {/* Scores & Status + Actions */}
+                          <div className="flex flex-wrap items-center justify-between xl:justify-end gap-2.5 sm:gap-3 text-xs w-full xl:w-auto">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {/* Part A */}
+                              {totalA > 0 && (
+                                <div className="bg-gray-50 border border-black/5 px-3 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap">
+                                  <span className="text-foreground/50 font-bold text-[10px] uppercase tracking-wider">Part A</span>
+                                  <span className="font-extrabold text-foreground">{scoreA}/{totalA}</span>
+                                  <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${partAPercent >= 70 ? 'bg-green-100 text-green-700' : partAPercent >= 40 ? 'bg-orange-100 text-orange-700' : 'bg-red-100 text-red-700'}`}>
+                                    {partAPercent}%
+                                  </span>
+                                </div>
+                              )}
 
-                            {/* Part B */}
-                            <div className="bg-gray-50 border border-black/5 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                              <span className="text-foreground/50 font-bold text-[10px] uppercase tracking-wider">Part B</span>
-                              {attempt.part_b_evaluation_status === 'completed' && attempt.score_part_b !== null ? (
-                                <span className="font-extrabold text-green-600">{attempt.score_part_b} Marks</span>
-                              ) : partBAns > 0 ? (
-                                <span className="font-bold text-orange-600 text-[11px] bg-orange-50 px-2 py-0.5 rounded">Pending Eval</span>
-                              ) : (
-                                <span className="font-medium text-foreground/40 text-[11px]">Unanswered</span>
+                              {/* Part B */}
+                              <div className="bg-gray-50 border border-black/5 px-3 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap">
+                                <span className="text-foreground/50 font-bold text-[10px] uppercase tracking-wider">Part B</span>
+                                {attempt.part_b_evaluation_status === 'completed' && attempt.score_part_b !== null ? (
+                                  <span className="font-extrabold text-green-600">{attempt.score_part_b} Marks</span>
+                                ) : partBAns > 0 ? (
+                                  <span className="font-bold text-orange-600 text-[11px] bg-orange-50 px-2 py-0.5 rounded">Pending Eval</span>
+                                ) : (
+                                  <span className="font-medium text-foreground/40 text-[11px]">Unanswered</span>
+                                )}
+                              </div>
+
+                              {/* Total Score */}
+                              {attempt.total_score !== null && (
+                                <div className="bg-primary/10 border border-primary/20 px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap">
+                                  <span className="text-primary font-bold text-[10px] uppercase tracking-wider">Total</span>
+                                  <span className="font-black text-primary text-sm">{attempt.total_score}</span>
+                                </div>
                               )}
                             </div>
 
-                            {/* Total Score */}
-                            {attempt.total_score !== null && (
-                              <div className="bg-primary/10 border border-primary/20 px-3.5 py-1.5 rounded-lg flex items-center gap-2">
-                                <span className="text-primary font-bold text-[10px] uppercase tracking-wider">Total</span>
-                                <span className="font-black text-primary text-sm">{attempt.total_score}</span>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Direct Action Buttons */}
-                          <div className="shrink-0 flex items-center gap-2">
-                            <Button 
-                              variant="outline"
-                              onClick={() => {
-                                setSelectedAttemptId(attempt.id);
-                                fetchAttemptDetails(attempt.id);
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                              }}
-                              className="font-bold border-black/10 hover:border-primary hover:text-primary h-9 text-xs gap-1.5 px-3 shadow-sm"
-                            >
-                              <Activity className="w-3.5 h-3.5 text-primary" /> View Telemetry
-                            </Button>
-                            <Button 
-                              variant="outline" 
-                              onClick={() => setLocation(`/portal/test/${attempt.test_id}?review_attempt=${attempt.id}`)}
-                              className="w-full md:w-auto font-bold border-primary text-primary hover:bg-primary/5 h-9 text-xs gap-1.5 px-3 shadow-sm"
-                            >
-                              Review Answers <ChevronRight className="w-3.5 h-3.5" />
-                            </Button>
+                            {/* Direct Action Buttons */}
+                            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                              <Button 
+                                variant="outline"
+                                onClick={() => {
+                                  setSelectedAttemptId(attempt.id);
+                                  fetchAttemptDetails(attempt.id);
+                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                className="flex-1 sm:flex-none font-bold border-black/10 hover:border-primary hover:text-primary h-9 text-xs gap-1.5 px-3 shadow-sm whitespace-nowrap"
+                              >
+                                <Activity className="w-3.5 h-3.5 text-primary shrink-0" /> View Telemetry
+                              </Button>
+                              <Button 
+                                variant="outline" 
+                                onClick={() => setLocation(`/portal/test/${attempt.test_id}?review_attempt=${attempt.id}`)}
+                                className="flex-1 sm:flex-none font-bold border-primary text-primary hover:bg-primary/5 h-9 text-xs gap-1.5 px-3 shadow-sm whitespace-nowrap"
+                              >
+                                Review Answers <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              </Button>
+                            </div>
                           </div>
                         </div>
                       );
