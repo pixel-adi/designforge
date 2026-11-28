@@ -1357,7 +1357,12 @@ export default function AdminPartBEvaluations() {
       const activeFileUrl = fileUrls.length > 0 ? normalizeSubmissionUrl(fileUrls[0]).url : null;
       const qMaxMarks = getQuestionMaxMarks(currentQ);
       const previousFeedback = responses
-        .filter((r) => r.id !== currentResp.id && (r.mentor_comments || r.mentor_improvements))
+        .filter(
+          (r) =>
+            r.id !== currentResp.id &&
+            r.mentor_comments &&
+            r.mentor_comments !== "no answer provided"
+        )
         .map((r) => ({
           comment: r.mentor_comments || "",
           improvement: r.mentor_improvements || ""
@@ -1460,10 +1465,12 @@ export default function AdminPartBEvaluations() {
             previousFeedback: [...generatedFeedback],
           });
 
-          generatedFeedback.push({
-            comment: result.mentor_comments,
-            improvement: result.mentor_improvements || ""
-          });
+          if (result.mentor_comments && result.mentor_comments !== "no answer provided") {
+            generatedFeedback.push({
+              comment: result.mentor_comments,
+              improvement: result.mentor_improvements || ""
+            });
+          }
 
           updatedResponses[i] = {
             ...resp,

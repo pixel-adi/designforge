@@ -773,6 +773,36 @@ export async function evaluatePartBWithAI(params: {
   questionIndex?: number;
   previousFeedback?: PreviousFeedbackSnippet[];
 }): Promise<EvaluationResult> {
+  const hasAnswerImage = (() => {
+    const raw = params.candidateFileUrl?.trim();
+    if (!raw) return false;
+    if (raw.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) && parsed.some((u) => typeof u === "string" && u.trim().length > 0);
+      } catch {
+        return true;
+      }
+    }
+    return true;
+  })();
+
+  if (!hasAnswerImage) {
+    return {
+      rubric_marks: {
+        critical_thinking: "0",
+        ideation: "0",
+        storytelling: "0",
+        conceptualisation: "0",
+        representation: "0"
+      },
+      marks_awarded: 0,
+      mentor_comments: "no answer provided",
+      mentor_improvements: "",
+      word_count: 3
+    };
+  }
+
   const settings = await getAISettings();
 
   const provider = params.provider || settings.provider || "openai";
