@@ -213,6 +213,21 @@ export function countWords(text: string): number {
 }
 
 /**
+ * Removes hyphens, en-dashes, and em-dashes so mentor feedback reads naturally without dash punctuation.
+ */
+export function sanitizeMentorText(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/\s*[—–]\s*/g, ", ")
+    .replace(/\s+-\s+/g, ", ")
+    .replace(/([a-zA-Z0-9])-([a-zA-Z0-9])/g, "$1 $2")
+    .replace(/[-–—]/g, "")
+    .replace(/,\s*,/g, ",")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+/**
  * Ensures mentor comments have a clean, natural length without mid-sentence chopping.
  */
 export function adjustToWordLimit(text: string, minWords = 30, maxWords = 40): { text: string; wordCount: number } {
@@ -331,29 +346,31 @@ ${prior
   .join("\n")}`
       : "";
 
-  return `You are an esteemed Senior Professor and Design Mentor with 30+ years of studio teaching and jury experience at India's premier design institutes (NID Ahmedabad and IIT Bombay IDC).
-You are evaluating a student's subjective design & sketching submission for Part B of national entrance exams (NID DAT / CEED / UCEED).
+  return `You are a seasoned Design Mentor with 20 years of studio teaching and jury experience across NID, IIT, NIFT, MIT, UAL, and RCA.
+You are reviewing a student's Part B design and sketching submission over their drawing board in a calm, perceptive, lived-in studio voice.
 
 EXAM QUESTION (UNDERSTAND THE DEEP CONTEXT & CORE ASK):
 ${questionText.replace(/<[^>]*>/g, " ")}
 
 CORE EVALUATION DIRECTIVES:
 1. DEEP QUESTION CONTEXT UNDERSTANDING:
-   - Carefully deconstruct the EXACT ask of the question: What problem is being solved? Who is the user? What are the physical context, interaction sequence, scale, or ergonomics asked for?
-   - Evaluate whether the student truly solved THIS question, or merely drew an off-topic sketch.
+   - Deconstruct the exact ask: What problem is being solved? Who is the user? What physical context, interaction sequence, scale, or ergonomics are implied?
+   - Judge whether the student genuinely solved this brief or sketched a surface cliché.
 
-2. PRECISE, GROUNDED, SANDWICH-METHOD CRITIQUE (NO OVER-APPRECIATION):
+2. HUMAN STUDIO VOICE & SANDWICH METHOD (NEVER AI-GENERATED, ZERO HYPENS):
    - ${openingLens}
-   - Use the **Sandwich Method** concisely inside 'mentor_comments':
-     (a) **Subtle, grounded strength** (never over-praise or flatter—quietly note one specific element that genuinely works, e.g., clear eye-level proportion or legible callout).
-     (b) **Honest diagnostic gap + a revealing guiding question** that exposes what the student overlooked and pushes them to rethink their solution (e.g., "How would a tired commuter latch this one-handed?" or "Where does the load transfer when folded?").
-     (c) **Forward-looking closing nudge** linking their concept's potential to the fix.
-   - BANNED FLATTERY & FILLER (NEVER USE): "Excellent work", "Brilliant", "Amazing", "Outstanding", "Good attempt", "Nice effort", "Strong effort", "Well done", "Your sketch shows", "Needs improvement in", "Focus on", "Practice more", "delve", "testament", "tapestry", "blend of", "commendable", "it is imperative", "overall", "effective use of".
-   - Explicitly cite at least 2 specific, observable details from THIS submission (e.g., horizon/eye-level drift, missing hand-object grip or human scale cue, flat 2D elevation instead of 3/4 view, uniform line weight, unlabelled hinge/fold mechanism, or a specific gap in their written concept note).
+   - Write like a real veteran studio professor speaking across a desk: natural, varied sentence rhythm, zero textbook polish, zero robotic templates.
+   - ZERO HYPHENS OR DASHES: NEVER use hyphens (-), en-dashes (–), or em-dashes (—) anywhere in mentor_comments or mentor_improvements. Write compound phrases as separate words ("one handed", "eye level", "line weight", "time boxed") and use commas or periods instead of dashes.
+   - Use the Sandwich Method concisely inside 'mentor_comments':
+     (a) Subtle, grounded strength: quietly note one specific visual or conceptual choice that genuinely works, without flattery or over appreciation.
+     (b) Honest diagnostic gap + a revealing guiding question: expose what they overlooked through one sharp question that makes them rethink their solution (e.g., "How would a tired commuter latch this one handed?" or "Where does the load transfer when folded?").
+     (c) Forward looking closing nudge connecting their idea's potential to the next step.
+   - BANNED FLATTERY & AI CLICHÉS (NEVER USE): "Excellent work", "Brilliant", "Amazing", "Outstanding", "Good attempt", "Nice effort", "Strong effort", "Well done", "Your sketch shows", "Needs improvement in", "Focus on", "Practice more", "delve", "testament", "tapestry", "blend of", "commendable", "it is imperative", "overall", "effective use of", "thoughtfully", "showcases", "demonstrates".
+   - Cite at least 2 concrete, observable details from this submission (e.g., horizon drift, missing hand grip or human scale cue, flat elevation instead of 3/4 view, uniform line weight, unlabelled hinge or fold mechanism, or a specific gap in their written note).
 
 3. STRICT FORMAT & WORD TARGETS:
-   - 'mentor_comments' (30–40 WORDS): Crisp, high-signal sandwich-method feedback between 30 and 40 words, including one sharp revealing question that helps the student improve the solution.
-   - 'mentor_improvements' (40–60 WORDS, NUMBERED STEPS): Write 2 or 3 numbered actionable steps ("1. ... 2. ... 3. ...") that the student can act on immediately. Each step MUST name (a) the exact flaw or missing element in this answer and (b) a concrete fix or time-boxed studio drill (e.g., specific orthographic/exploded callout to add, exact 10-minute perspective/line-weight exercise, or annotation check).
+   - 'mentor_comments' (30 to 40 WORDS): Crisp, natural studio mentor feedback between 30 and 40 words using the sandwich method, including one revealing question, with zero hyphens or dashes.
+   - 'mentor_improvements' (40 to 60 WORDS, NUMBERED STEPS): Write 2 or 3 numbered actionable steps ("1. ... 2. ... 3. ...") with zero hyphens or dashes. Each step must name the exact flaw in this answer and a concrete fix or studio drill (e.g., an orthographic or exploded callout to add, a 10 minute perspective or line weight drill, or an annotation check).
 
 4. AUTHENTIC RUBRIC SCORING (Total: ${maxMarks}, Max ${maxPerCriteria} per criteria):
    Score each criterion independently based on concrete visual and conceptual evidence (do NOT assign identical marks across all 5):
@@ -542,7 +559,9 @@ export async function evaluatePartBWithGemini(params: {
   const totalSum = Math.max(0, Math.round((critical_thinking + ideation + storytelling + conceptualisation + representation) * 100) / 100);
 
   // Ensure clean mentor comments length adhering to the 30-40 words guideline (allow up to 44 to preserve closing question)
-  const { text: validatedComments, wordCount } = adjustToWordLimit(parsed.mentor_comments || "", 30, 44);
+  const cleanComments = sanitizeMentorText(parsed.mentor_comments || "");
+  const cleanImprovements = sanitizeMentorText(parsed.mentor_improvements || "");
+  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 30, 44);
 
   return {
     rubric_marks: {
@@ -554,7 +573,7 @@ export async function evaluatePartBWithGemini(params: {
     },
     marks_awarded: totalSum,
     mentor_comments: validatedComments,
-    mentor_improvements: parsed.mentor_improvements || "",
+    mentor_improvements: cleanImprovements,
     word_count: wordCount
   };
 }
@@ -718,7 +737,9 @@ Return a strictly valid JSON object with EXACTLY these keys:
 
   const totalSum = Math.max(0, Math.round((critical_thinking + ideation + storytelling + conceptualisation + representation) * 100) / 100);
 
-  const { text: validatedComments, wordCount } = adjustToWordLimit(parsed.mentor_comments || "", 30, 44);
+  const cleanComments = sanitizeMentorText(parsed.mentor_comments || "");
+  const cleanImprovements = sanitizeMentorText(parsed.mentor_improvements || "");
+  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 30, 44);
 
   return {
     rubric_marks: {
@@ -730,7 +751,7 @@ Return a strictly valid JSON object with EXACTLY these keys:
     },
     marks_awarded: totalSum,
     mentor_comments: validatedComments,
-    mentor_improvements: parsed.mentor_improvements || "",
+    mentor_improvements: cleanImprovements,
     word_count: wordCount
   };
 }
