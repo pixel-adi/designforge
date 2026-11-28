@@ -363,13 +363,13 @@ CORE EVALUATION DIRECTIVES:
    - ZERO HYPHENS OR DASHES: NEVER use hyphens (-), en-dashes (–), or em-dashes (—) anywhere in mentor_comments or mentor_improvements. Write compound phrases as separate words ("one handed", "eye level", "line weight", "time boxed") and use commas or periods instead of dashes.
    - Use the Sandwich Method concisely inside 'mentor_comments':
      (a) Subtle, grounded strength: quietly note one specific visual or conceptual choice that genuinely works, without flattery or over appreciation.
-     (b) Honest diagnostic gap + a revealing guiding question: expose what they overlooked through one sharp question that makes them rethink their solution (e.g., "How would a tired commuter latch this one handed?" or "Where does the load transfer when folded?").
-     (c) Forward looking closing nudge connecting their idea's potential to the next step.
+     (b) Flag generic ideas + revealing question: if the concept is a predictable first thought cliché (such as a plain rectangular box, basic app with QR code, standard wheelie bag, or generic folding frame), explicitly flag it as generic and dock Ideation; then ask one sharp revealing question that exposes the overlooked user or physical friction (e.g., "How would a tired commuter latch this one handed?" or "Where does the load transfer when folded?").
+     (c) Concrete example + forward nudge: name one specific, real world design precedent or object matched to this brief for the student to look up and study (for example, OXO Good Grips handles, MUJI pull cord switch, Jaipur Foot socket, or Joseph Joseph nesting geometry, varying the reference every question), connecting it to their next step.
    - BANNED FLATTERY & AI CLICHÉS (NEVER USE): "Excellent work", "Brilliant", "Amazing", "Outstanding", "Good attempt", "Nice effort", "Strong effort", "Well done", "Your sketch shows", "Needs improvement in", "Focus on", "Practice more", "delve", "testament", "tapestry", "blend of", "commendable", "it is imperative", "overall", "effective use of", "thoughtfully", "showcases", "demonstrates".
    - Cite at least 2 concrete, observable details from this submission (e.g., horizon drift, missing hand grip or human scale cue, flat elevation instead of 3/4 view, uniform line weight, unlabelled hinge or fold mechanism, or a specific gap in their written note).
 
 3. STRICT FORMAT & WORD TARGETS:
-   - 'mentor_comments' (30 to 40 WORDS): Crisp, natural studio mentor feedback between 30 and 40 words using the sandwich method, including one revealing question, with zero hyphens or dashes.
+   - 'mentor_comments' (35 to 48 WORDS): Crisp, natural studio mentor feedback between 35 and 48 words using the sandwich method, flagging any generic idea, asking one revealing question, and naming one real world design example to look up, with zero hyphens or dashes.
    - 'mentor_improvements' (40 to 60 WORDS, NUMBERED STEPS): Write 2 or 3 numbered actionable steps ("1. ... 2. ... 3. ...") with zero hyphens or dashes. Each step must name the exact flaw in this answer and a concrete fix or studio drill (e.g., an orthographic or exploded callout to add, a 10 minute perspective or line weight drill, or an annotation check).
 
 4. AUTHENTIC RUBRIC SCORING (Total: ${maxMarks}, Max ${maxPerCriteria} per criteria):
@@ -558,10 +558,10 @@ export async function evaluatePartBWithGemini(params: {
 
   const totalSum = Math.max(0, Math.round((critical_thinking + ideation + storytelling + conceptualisation + representation) * 100) / 100);
 
-  // Ensure clean mentor comments length adhering to the 30-40 words guideline (allow up to 44 to preserve closing question)
+  // Ensure clean mentor comments length adhering to the 35-48 words guideline (allow up to 52 to preserve example & question)
   const cleanComments = sanitizeMentorText(parsed.mentor_comments || "");
   const cleanImprovements = sanitizeMentorText(parsed.mentor_improvements || "");
-  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 30, 44);
+  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 35, 52);
 
   return {
     rubric_marks: {
@@ -739,7 +739,7 @@ Return a strictly valid JSON object with EXACTLY these keys:
 
   const cleanComments = sanitizeMentorText(parsed.mentor_comments || "");
   const cleanImprovements = sanitizeMentorText(parsed.mentor_improvements || "");
-  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 30, 44);
+  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 35, 52);
 
   return {
     rubric_marks: {
