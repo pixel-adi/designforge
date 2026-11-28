@@ -1351,11 +1351,17 @@ export default function AdminPartBEvaluations() {
     setAiEvaluatingSingle(true);
     try {
       const providerLabel = activeAiProvider === 'openai' ? `OpenAI (${configOpenaiModel})` : 'Google Gemini';
-      toast({ title: `AI Evaluating with ${providerLabel}...`, description: "Analyzing sketch and formulating 25-30 word review." });
+      toast({ title: `AI Evaluating with ${providerLabel}...`, description: "Analyzing sketch and formulating 30-40 word review & action plan." });
 
       const fileUrls = parseFileUrls(currentResp.file_url);
       const activeFileUrl = fileUrls.length > 0 ? normalizeSubmissionUrl(fileUrls[0]).url : null;
       const qMaxMarks = getQuestionMaxMarks(currentQ);
+      const previousFeedback = responses
+        .filter((r) => r.id !== currentResp.id && (r.mentor_comments || r.mentor_improvements))
+        .map((r) => ({
+          comment: r.mentor_comments || "",
+          improvement: r.mentor_improvements || ""
+        }));
 
       const result = await evaluatePartBWithAI({
         questionText: currentQ.content_text || "",
@@ -1368,6 +1374,8 @@ export default function AdminPartBEvaluations() {
         openaiModel: configOpenaiModel,
         geminiKey: configGeminiKey.trim() || undefined,
         geminiModel: configGeminiModel,
+        questionIndex: currentQIndex,
+        previousFeedback,
       });
 
       setEvalForm(prev => ({
@@ -1421,6 +1429,7 @@ export default function AdminPartBEvaluations() {
       const failureErrors: string[] = [];
 
       const BATCH_CONCURRENCY = 2;
+      const generatedFeedback: Array<{ comment: string; improvement: string }> = [];
       setBatchProgress({
         current: 0,
         total: responses.length,
@@ -1447,6 +1456,13 @@ export default function AdminPartBEvaluations() {
             openaiModel: configOpenaiModel,
             geminiKey: configGeminiKey.trim() || undefined,
             geminiModel: configGeminiModel,
+            questionIndex: i,
+            previousFeedback: [...generatedFeedback],
+          });
+
+          generatedFeedback.push({
+            comment: result.mentor_comments,
+            improvement: result.mentor_improvements || ""
           });
 
           updatedResponses[i] = {

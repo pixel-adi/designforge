@@ -213,10 +213,9 @@ export function countWords(text: string): number {
 }
 
 /**
- * Ensures mentor comments have a clean, natural length without artificial fillers.
- * Replaces hardcoded repetitive phrases with genuine mentor observations.
+ * Ensures mentor comments have a clean, natural length without mid-sentence chopping.
  */
-export function adjustToWordLimit(text: string, minWords = 25, maxWords = 30): { text: string; wordCount: number } {
+export function adjustToWordLimit(text: string, minWords = 30, maxWords = 40): { text: string; wordCount: number } {
   if (!text) return { text: "", wordCount: 0 };
   const words = text.trim().split(/\s+/).filter(Boolean);
   const count = words.length;
@@ -225,7 +224,16 @@ export function adjustToWordLimit(text: string, minWords = 25, maxWords = 30): {
     return { text: words.join(" "), wordCount: count };
   }
 
-  // Truncate cleanly to <= 30 words
+  // Prefer ending at a complete sentence boundary near maxWords (allow up to +6 words to avoid cutting a sentence)
+  const searchEnd = Math.min(words.length, maxWords + 6);
+  for (let i = searchEnd - 1; i >= Math.max(minWords - 1, 0); i--) {
+    if (/[.!?]$/.test(words[i])) {
+      const cleanSentence = words.slice(0, i + 1).join(" ");
+      return { text: cleanSentence, wordCount: countWords(cleanSentence) };
+    }
+  }
+
+  // Fallback: truncate cleanly at maxWords
   const truncated = words.slice(0, maxWords).join(" ");
   const cleanText = truncated.replace(/[,;:\-\s]+$/, "") + ".";
   return { text: cleanText, wordCount: countWords(cleanText) };
@@ -282,10 +290,47 @@ async function fetchWithRetry(
   );
 }
 
+export interface PreviousFeedbackSnippet {
+  comment: string;
+  improvement: string;
+}
+
+const CRITIQUE_OPENING_LENSES = [
+  "Open by diagnosing the spatial perspective, proportion, or construction geometry of the primary sketch.",
+  "Open by evaluating how directly the proposed concept solves the user's core problem and unstated constraints.",
+  "Open by examining line-weight hierarchy, shading clarity, and visual communication flow.",
+  "Open by assessing human scale, ergonomics, and physical interaction logic in the drawing.",
+  "Open by critiquing material realism, joinery/mechanics, and annotation precision."
+];
+
 /**
  * Builds a deeply observant, human-mentor evaluation prompt reflecting 30+ years of NID / IIT IDC studio teaching.
  */
-export function buildMentorEvaluationPrompt(questionText: string, maxMarks: number, maxPerCriteria: number): string {
+export function buildMentorEvaluationPrompt(
+  questionText: string,
+  maxMarks: number,
+  maxPerCriteria: number,
+  options?: {
+    questionIndex?: number;
+    previousFeedback?: PreviousFeedbackSnippet[];
+  }
+): string {
+  const lensIndex = (options?.questionIndex ?? 0) % CRITIQUE_OPENING_LENSES.length;
+  const openingLens = CRITIQUE_OPENING_LENSES[lensIndex];
+
+  const prior = (options?.previousFeedback || []).slice(-6);
+  const antiRepetitionBlock =
+    prior.length > 0
+      ? `\n\nANTI-REPETITION MANDATE (CRITICAL):
+Earlier questions in this same student's paper already received the feedback below. You MUST NOT reuse their opening phrasing, sentence templates, adjectives, or suggest the same drill/exercise again. Tailor every word strictly to THIS submission's distinct visual and conceptual evidence:
+${prior
+  .map(
+    (p, idx) =>
+      `- Prior Q${idx + 1} comment: "${p.comment}" | Prior improvement: "${p.improvement}"`
+  )
+  .join("\n")}`
+      : "";
+
   return `You are an esteemed Senior Professor and Design Mentor with 30+ years of studio teaching and jury experience at India's premier design institutes (NID Ahmedabad and IIT Bombay IDC).
 You are evaluating a student's subjective design & sketching submission for Part B of national entrance exams (NID DAT / CEED / UCEED).
 
@@ -296,14 +341,19 @@ CORE EVALUATION DIRECTIVES:
 1. DEEP QUESTION CONTEXT UNDERSTANDING:
    - Carefully deconstruct the EXACT ask of the question: What problem is being solved? Who is the user? What are the physical context, interaction sequence, scale, or ergonomics asked for?
    - Evaluate whether the student truly solved THIS question, or merely drew an off-topic sketch.
-2. PRECISE, GROUNDED, DIVERSE FEEDBACK:
-   - Speak in simple, observant, conversational human English. Never be generic.
-   - Absolutely NEVER use generic AI filler words ("delve", "testament", "tapestry", "blend of", "good effort", "nice attempt", "commendable", "it is imperative").
-   - Explicitly cite 1 specific detail from their drawing (e.g. angle of perspective, hand grip, proportion, line weight hierarchy, explanatory note).
-3. WORD GUIDELINE: 25–30 WORDS (CRITICAL):
-   - 'mentor_comments' MUST STRICTLY FOLLOW THE GUIDELINE: 25 TO 30 WORDS (25–30 words).
-   - Write insightful, precise feedback between 25 and 30 words. Do not write under 25 words or exceed 30 words.
-   - 'mentor_improvements': One actionable studio exercise or technique tip (10 to 20 words).
+
+2. PRECISE, GROUNDED, SANDWICH-METHOD CRITIQUE (NO OVER-APPRECIATION):
+   - ${openingLens}
+   - Use the **Sandwich Method** concisely inside 'mentor_comments':
+     (a) **Subtle, grounded strength** (never over-praise or flatter—quietly note one specific element that genuinely works, e.g., clear eye-level proportion or legible callout).
+     (b) **Honest diagnostic gap + a revealing guiding question** that exposes what the student overlooked and pushes them to rethink their solution (e.g., "How would a tired commuter latch this one-handed?" or "Where does the load transfer when folded?").
+     (c) **Forward-looking closing nudge** linking their concept's potential to the fix.
+   - BANNED FLATTERY & FILLER (NEVER USE): "Excellent work", "Brilliant", "Amazing", "Outstanding", "Good attempt", "Nice effort", "Strong effort", "Well done", "Your sketch shows", "Needs improvement in", "Focus on", "Practice more", "delve", "testament", "tapestry", "blend of", "commendable", "it is imperative", "overall", "effective use of".
+   - Explicitly cite at least 2 specific, observable details from THIS submission (e.g., horizon/eye-level drift, missing hand-object grip or human scale cue, flat 2D elevation instead of 3/4 view, uniform line weight, unlabelled hinge/fold mechanism, or a specific gap in their written concept note).
+
+3. STRICT FORMAT & WORD TARGETS:
+   - 'mentor_comments' (30–40 WORDS): Crisp, high-signal sandwich-method feedback between 30 and 40 words, including one sharp revealing question that helps the student improve the solution.
+   - 'mentor_improvements' (40–60 WORDS, NUMBERED STEPS): Write 2 or 3 numbered actionable steps ("1. ... 2. ... 3. ...") that the student can act on immediately. Each step MUST name (a) the exact flaw or missing element in this answer and (b) a concrete fix or time-boxed studio drill (e.g., specific orthographic/exploded callout to add, exact 10-minute perspective/line-weight exercise, or annotation check).
 
 4. AUTHENTIC RUBRIC SCORING (Total: ${maxMarks}, Max ${maxPerCriteria} per criteria):
    Score each criterion independently based on concrete visual and conceptual evidence (do NOT assign identical marks across all 5):
@@ -311,7 +361,7 @@ CORE EVALUATION DIRECTIVES:
    - Ideation (0 to ${maxPerCriteria}): Originality and divergence—moving past the first cliché.
    - Storytelling (0 to ${maxPerCriteria}): Human context, scale, and clear interaction narrative.
    - Conceptualisation (0 to ${maxPerCriteria}): Ergonomics, mechanics, and physical logic.
-   - Representation (0 to ${maxPerCriteria}): Perspective, line weight hierarchy, and visual communication.`;
+   - Representation (0 to ${maxPerCriteria}): Perspective, line weight hierarchy, and visual communication.${antiRepetitionBlock}`;
 }
 
 /**
@@ -325,8 +375,10 @@ export async function evaluatePartBWithGemini(params: {
   maxMarks: number;
   apiKey?: string;
   model?: string;
+  questionIndex?: number;
+  previousFeedback?: PreviousFeedbackSnippet[];
 }): Promise<EvaluationResult> {
-  const { questionText, questionMediaUrl, candidateFileUrl, candidateAnswerText, maxMarks } = params;
+  const { questionText, questionMediaUrl, candidateFileUrl, candidateAnswerText, maxMarks, questionIndex, previousFeedback } = params;
 
   let apiKey = params.apiKey;
   let model = params.model || "gemini-flash-latest";
@@ -347,7 +399,10 @@ export async function evaluatePartBWithGemini(params: {
   const contentParts: any[] = [];
 
   // Add system instruction / prompt with veteran 30-yr NID/IIT mentor persona
-  const systemPrompt = buildMentorEvaluationPrompt(questionText, maxMarks, maxPerCriteria);
+  const systemPrompt = buildMentorEvaluationPrompt(questionText, maxMarks, maxPerCriteria, {
+    questionIndex,
+    previousFeedback
+  });
   contentParts.push({ text: systemPrompt });
 
   // Attach reference image if question has one (optimized & downscaled)
@@ -411,8 +466,8 @@ export async function evaluatePartBWithGemini(params: {
       storytelling: { type: "NUMBER", description: `Score between 0 and ${maxPerCriteria}` },
       conceptualisation: { type: "NUMBER", description: `Score between 0 and ${maxPerCriteria}` },
       representation: { type: "NUMBER", description: `Score between 0 and ${maxPerCriteria}` },
-      mentor_comments: { type: "STRING", description: "Direct, observant human mentor feedback referencing specific details in student submission (strictly 25-30 words)" },
-      mentor_improvements: { type: "STRING", description: "Single practical studio exercise or sketch technique (10-20 words)" }
+      mentor_comments: { type: "STRING", description: "Direct, observant studio mentor feedback citing >=2 specific details from this submission (30-40 words)" },
+      mentor_improvements: { type: "STRING", description: "2-3 numbered actionable steps (1. ... 2. ... 3. ...) naming exact flaws in this answer and concrete studio drills (40-60 words)" }
     },
     required: [
       "critical_thinking",
@@ -428,7 +483,7 @@ export async function evaluatePartBWithGemini(params: {
   const payload = {
     contents: [{ parts: contentParts }],
     generationConfig: {
-      temperature: 0.4,
+      temperature: 0.65,
       maxOutputTokens: 1024,
       responseMimeType: "application/json",
       responseSchema
@@ -486,8 +541,8 @@ export async function evaluatePartBWithGemini(params: {
 
   const totalSum = Math.max(0, Math.round((critical_thinking + ideation + storytelling + conceptualisation + representation) * 100) / 100);
 
-  // Ensure clean mentor comments length adhering to the 25–30 words guideline
-  const { text: validatedComments, wordCount } = adjustToWordLimit(parsed.mentor_comments || "", 25, 30);
+  // Ensure clean mentor comments length adhering to the 30-40 words guideline (allow up to 44 to preserve closing question)
+  const { text: validatedComments, wordCount } = adjustToWordLimit(parsed.mentor_comments || "", 30, 44);
 
   return {
     rubric_marks: {
@@ -515,8 +570,10 @@ export async function evaluatePartBWithOpenAI(params: {
   maxMarks: number;
   apiKey?: string;
   model?: string;
+  questionIndex?: number;
+  previousFeedback?: PreviousFeedbackSnippet[];
 }): Promise<EvaluationResult> {
-  const { questionText, questionMediaUrl, candidateFileUrl, candidateAnswerText, maxMarks } = params;
+  const { questionText, questionMediaUrl, candidateFileUrl, candidateAnswerText, maxMarks, questionIndex, previousFeedback } = params;
 
   let apiKey = params.apiKey;
   let model = params.model;
@@ -535,7 +592,10 @@ export async function evaluatePartBWithOpenAI(params: {
 
   const maxPerCriteria = Math.round((maxMarks / 5) * 10) / 10;
 
-  const systemPrompt = `${buildMentorEvaluationPrompt(questionText, maxMarks, maxPerCriteria)}
+  const systemPrompt = `${buildMentorEvaluationPrompt(questionText, maxMarks, maxPerCriteria, {
+    questionIndex,
+    previousFeedback
+  })}
 
 OUTPUT FORMAT:
 Return a strictly valid JSON object with EXACTLY these keys:
@@ -545,8 +605,8 @@ Return a strictly valid JSON object with EXACTLY these keys:
   "storytelling": number (0 to ${maxPerCriteria}),
   "conceptualisation": number (0 to ${maxPerCriteria}),
   "representation": number (0 to ${maxPerCriteria}),
-  "mentor_comments": string (observant, direct human mentor feedback directly addressing question ask, STRICTLY 25-30 words, Guideline: 25–30 words),
-  "mentor_improvements": string (one practical studio exercise or sketch technique, 10-20 words)
+  "mentor_comments": string (observant, specific studio mentor feedback citing >=2 concrete details from this submission, 30-40 words),
+  "mentor_improvements": string (2-3 numbered actionable steps e.g. "1. ... 2. ... 3. ..." naming exact flaws in this answer and concrete studio drills, 40-60 words)
 }`;
 
   const userContent: any[] = [];
@@ -624,7 +684,7 @@ Return a strictly valid JSON object with EXACTLY these keys:
           { role: "user", content: userContent }
         ],
         response_format: { type: "json_object" },
-        temperature: 0.4,
+        temperature: 0.65,
         max_tokens: 1024
       })
     },
@@ -658,7 +718,7 @@ Return a strictly valid JSON object with EXACTLY these keys:
 
   const totalSum = Math.max(0, Math.round((critical_thinking + ideation + storytelling + conceptualisation + representation) * 100) / 100);
 
-  const { text: validatedComments, wordCount } = adjustToWordLimit(parsed.mentor_comments || "", 25, 30);
+  const { text: validatedComments, wordCount } = adjustToWordLimit(parsed.mentor_comments || "", 30, 44);
 
   return {
     rubric_marks: {
@@ -689,6 +749,8 @@ export async function evaluatePartBWithAI(params: {
   openaiModel?: string;
   geminiKey?: string;
   geminiModel?: string;
+  questionIndex?: number;
+  previousFeedback?: PreviousFeedbackSnippet[];
 }): Promise<EvaluationResult> {
   const settings = await getAISettings();
 
