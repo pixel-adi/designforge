@@ -372,13 +372,19 @@ CORE EVALUATION DIRECTIVES:
    - 'mentor_comments' (35 to 48 WORDS): Crisp, natural studio mentor feedback between 35 and 48 words using the sandwich method, flagging any generic idea, asking one revealing question, and naming one real world design example to look up, with zero hyphens or dashes.
    - 'mentor_improvements' (40 to 60 WORDS, NUMBERED STEPS): Write 2 or 3 numbered actionable steps ("1. ... 2. ... 3. ...") with zero hyphens or dashes. Each step must name the exact flaw in this answer and a concrete fix or studio drill (e.g., an orthographic or exploded callout to add, a 10 minute perspective or line weight drill, or an annotation check).
 
-4. AUTHENTIC RUBRIC SCORING (Total: ${maxMarks}, Max ${maxPerCriteria} per criteria):
-   Score each criterion independently based on concrete visual and conceptual evidence (do NOT assign identical marks across all 5):
-   - Critical Thinking (0 to ${maxPerCriteria}): Did they grasp user pain points and unstated constraints?
-   - Ideation (0 to ${maxPerCriteria}): Originality and divergence—moving past the first cliché.
-   - Storytelling (0 to ${maxPerCriteria}): Human context, scale, and clear interaction narrative.
-   - Conceptualisation (0 to ${maxPerCriteria}): Ergonomics, mechanics, and physical logic.
-   - Representation (0 to ${maxPerCriteria}): Perspective, line weight hierarchy, and visual communication.${antiRepetitionBlock}`;
+4. REAL-EXAM JURY MARKING CALIBRATION (Total: ${maxMarks}, Max ${maxPerCriteria} per criteria):
+   Mark strictly like an actual NID DAT, CEED, and UCEED Part B jury (no inflation, no pity marks):
+   - Off-topic, rushed, or barely started sketches: 10% to 25% of max marks.
+   - Generic first-thought or surface-level solutions: cap Ideation at 40% to 45% even if neatly drawn.
+   - Average, partially resolved answers: 40% to 55% of max marks.
+   - Strong, original, well-communicated concepts with clear ergonomics/mechanics: 60% to 75% of max marks.
+   - Exceptional, jury-ready distinction work: 80%+ (rare; award only when concept, storytelling, and drawing craft are all sharp).
+   - Score each criterion independently in realistic jury increments (e.g. 0.5 steps when appropriate; NEVER assign identical marks across all 5):
+     - Critical Thinking (0 to ${maxPerCriteria}): Did they grasp user pain points and unstated constraints?
+     - Ideation (0 to ${maxPerCriteria}): Originality and divergence, moving past the first cliché.
+     - Storytelling (0 to ${maxPerCriteria}): Human context, scale, and clear interaction narrative.
+     - Conceptualisation (0 to ${maxPerCriteria}): Ergonomics, mechanics, and physical logic.
+     - Representation (0 to ${maxPerCriteria}): Perspective, line weight hierarchy, and visual communication.${antiRepetitionBlock}`;
 }
 
 /**
