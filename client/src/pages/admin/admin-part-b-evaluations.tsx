@@ -8,7 +8,7 @@ import {
   MessageSquare, Video, FileText, Maximize, X, Shield,
   ZoomIn, ZoomOut, RotateCw, RefreshCw, ExternalLink, AlertCircle, Download,
   UploadCloud, Plus, Settings, Sparkles, Key, FileCheck2, Search, Layers,
-  Users, ChevronDown, ChevronUp, ImagePlus, Calendar, Eye, CheckSquare
+  Users, ChevronDown, ChevronUp, ImagePlus, Calendar, Eye, CheckSquare, Star
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
@@ -170,7 +170,8 @@ export default function AdminPartBEvaluations() {
     },
     mentor_comments: "",
     mentor_improvements: "",
-    mentor_loom_link: ""
+    mentor_loom_link: "",
+    is_best_sketch: false
   });
   
   const [saving, setSaving] = useState(false);
@@ -1146,6 +1147,7 @@ export default function AdminPartBEvaluations() {
           mentor_comments: null,
           mentor_improvements: null,
           mentor_loom_link: null,
+          is_best_sketch: false,
           status: 'unseen'
         };
       });
@@ -1179,8 +1181,68 @@ export default function AdminPartBEvaluations() {
       },
       mentor_comments: response.mentor_comments || "",
       mentor_improvements: response.mentor_improvements || "",
-      mentor_loom_link: response.mentor_loom_link || ""
+      mentor_loom_link: response.mentor_loom_link || "",
+      is_best_sketch: Boolean(response.is_best_sketch)
     });
+  };
+
+  const toggleBestSketch = async () => {
+    if (!evaluatingAttempt || responses.length === 0) return;
+    const currentResponse = responses[currentQIndex];
+    if (!currentResponse) return;
+
+    const hasImage = parseFileUrls(currentResponse.file_url).length > 0;
+    if (!hasImage) {
+      toast({
+        title: "No sketch image",
+        description: "Only submissions with an uploaded sketch image can be featured as a Best Sketch.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const nextFeatured = !evalForm.is_best_sketch;
+    const featuredAt = nextFeatured ? new Date().toISOString() : null;
+
+    setEvalForm(prev => ({ ...prev, is_best_sketch: nextFeatured }));
+    const updatedResponses = [...responses];
+    updatedResponses[currentQIndex] = {
+      ...currentResponse,
+      is_best_sketch: nextFeatured,
+      best_sketch_featured_at: featuredAt
+    };
+    setResponses(updatedResponses);
+
+    try {
+      if (currentResponse.id) {
+        const { error } = await supabase
+          .from('exam_responses')
+          .update({
+            is_best_sketch: nextFeatured,
+            best_sketch_featured_at: featuredAt
+          })
+          .eq('id', currentResponse.id);
+        if (error) throw error;
+      }
+      toast({
+        title: nextFeatured ? "Featured in Best Sketches" : "Removed from Best Sketches",
+        description: nextFeatured
+          ? "Students can now reference this sketch in the Best Sketches gallery."
+          : "This sketch is no longer featured in the student gallery."
+      });
+    } catch (err: any) {
+      setEvalForm(prev => ({ ...prev, is_best_sketch: !nextFeatured }));
+      updatedResponses[currentQIndex] = {
+        ...currentResponse,
+        is_best_sketch: !nextFeatured
+      };
+      setResponses(updatedResponses);
+      toast({
+        title: "Could not update Best Sketch status",
+        description: err?.message || "Please ensure the Best Sketches SQL migration has been run.",
+        variant: "destructive"
+      });
+    }
   };
 
   const saveCurrentQuestionDraft = async () => {
@@ -1201,7 +1263,8 @@ export default function AdminPartBEvaluations() {
       rubric_marks: evalForm.rubric_marks,
       mentor_comments: evalForm.mentor_comments,
       mentor_improvements: evalForm.mentor_improvements,
-      mentor_loom_link: evalForm.mentor_loom_link
+      mentor_loom_link: evalForm.mentor_loom_link,
+      is_best_sketch: evalForm.is_best_sketch
     };
     setResponses(updatedResponses);
     
@@ -3059,17 +3122,35 @@ export default function AdminPartBEvaluations() {
                  </label>
                  {(() => {
                    const wc = countWords(evalForm.mentor_comments);
-                   const isOptimal = wc >= 25 && wc <= 30;
+                   const isOptimal = wc >= 30 && wc <= 55;
                    return (
-                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors ${
-                       isOptimal 
-                         ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
-                         : wc > 0 
-                         ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                         : 'text-foreground/40'
-                     }`}>
-                       {wc} words {isOptimal ? '✓ Optimal (25–30)' : '(Guideline: 25–30 words)'}
-                     </span>
+                     <div className="flex items-center gap-2">
+                       {!/what\s+went\s+well\s*:/i.test(evalForm.mentor_comments) && (
+                         <button
+                           type="button"
+                           onClick={() =>
+                             setEvalForm(prev => ({
+                               ...prev,
+                               mentor_comments: prev.mentor_comments.trim()
+                                 ? `What went well: ${prev.mentor_comments.trim()}\nWhat didn't go well: `
+                                 : `What went well: \nWhat didn't go well: `
+                             }))
+                           }
+                           className="text-[10px] font-bold text-primary hover:underline"
+                         >
+                           + Insert 2-part template
+                         </button>
+                       )}
+                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors ${
+                         isOptimal 
+                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
+                           : wc > 0 
+                           ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                           : 'text-foreground/40'
+                       }`}>
+                         {wc} words {isOptimal ? '✓ Optimal' : '(Target: 35–50 words)'}
+                       </span>
+                     </div>
                    );
                  })()}
                </div>
@@ -3078,7 +3159,7 @@ export default function AdminPartBEvaluations() {
                  value={evalForm.mentor_comments}
                  onChange={e => setEvalForm({ ...evalForm, mentor_comments: e.target.value })}
                  className="w-full h-24 border border-black/10 rounded-xl p-3 bg-[#F8F9FA] focus:bg-white focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/50 text-sm resize-none"
-                 placeholder="Provide feedback on what the candidate did well and what went wrong..."
+                 placeholder={"What went well: ...\nWhat didn't go well: ..."}
                />
              </div>
 
@@ -3105,6 +3186,33 @@ export default function AdminPartBEvaluations() {
                  className="w-full h-10 border border-black/10 rounded-xl px-3 bg-[#F8F9FA] focus:bg-white focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/50 text-sm"
                  placeholder="https://www.loom.com/share/..."
                />
+             </div>
+
+             {/* Feature as Best Sketch Toggle */}
+             <div className={`rounded-xl border p-3.5 transition-colors flex items-center justify-between gap-3 ${
+               evalForm.is_best_sketch
+                 ? 'bg-amber-50/90 border-amber-300'
+                 : 'bg-[#F8F9FA] border-black/10'
+             }`}>
+               <div className="min-w-0">
+                 <p className="text-xs font-bold text-[#262626] flex items-center gap-1.5">
+                   <Star className={`w-3.5 h-3.5 ${evalForm.is_best_sketch ? 'fill-amber-500 text-amber-500' : 'text-foreground/50'}`} />
+                   Feature as Best Sketch
+                 </p>
+                 <p className="text-[11px] text-foreground/60 mt-0.5">
+                   Show in Student Portal Best Sketches gallery (first name + Focus Batch tag).
+                 </p>
+               </div>
+               <Button
+                 type="button"
+                 size="sm"
+                 variant={evalForm.is_best_sketch ? "default" : "outline"}
+                 onClick={toggleBestSketch}
+                 disabled={parseFileUrls(responses[currentQIndex]?.file_url).length === 0}
+                 className={evalForm.is_best_sketch ? "bg-amber-500 hover:bg-amber-600 text-white shrink-0" : "shrink-0"}
+               >
+                 {evalForm.is_best_sketch ? "Featured" : "Feature"}
+               </Button>
              </div>
            </div>
            

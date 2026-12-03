@@ -212,6 +212,45 @@ export function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
+export interface ParsedMentorFeedback {
+  wentWell: string;
+  didntGoWell: string;
+  isStructured: boolean;
+}
+
+/**
+ * Splits structured two-part mentor feedback ("What went well: ... / What didn't go well: ...")
+ * while gracefully falling back for legacy single-paragraph comments.
+ */
+export function parseMentorFeedback(comments?: string | null): ParsedMentorFeedback {
+  const raw = (comments || "").trim();
+  if (!raw) {
+    return { wentWell: "", didntGoWell: "", isStructured: false };
+  }
+
+  const match = raw.match(
+    /what\s+went\s+well\s*:\s*([\s\S]*?)(?:\n+\s*what\s+didn['’]?t\s+go\s+well\s*:\s*([\s\S]*))?$/i
+  );
+  if (match) {
+    return {
+      wentWell: (match[1] || "").trim(),
+      didntGoWell: (match[2] || "").trim(),
+      isStructured: true
+    };
+  }
+
+  const didntOnly = raw.match(/^what\s+didn['’]?t\s+go\s+well\s*:\s*([\s\S]*)$/i);
+  if (didntOnly) {
+    return {
+      wentWell: "",
+      didntGoWell: (didntOnly[1] || "").trim(),
+      isStructured: true
+    };
+  }
+
+  return { wentWell: raw, didntGoWell: "", isStructured: false };
+}
+
 /**
  * Removes hyphens, en-dashes, and em-dashes so mentor feedback reads naturally without dash punctuation.
  */
@@ -360,16 +399,16 @@ CORE EVALUATION DIRECTIVES:
 2. HUMAN STUDIO VOICE & SANDWICH METHOD (NEVER AI-GENERATED, ZERO HYPENS):
    - ${openingLens}
    - Write like a real veteran studio professor speaking across a desk: natural, varied sentence rhythm, zero textbook polish, zero robotic templates.
-   - ZERO HYPHENS OR DASHES: NEVER use hyphens (-), en-dashes (–), or em-dashes (—) anywhere in mentor_comments or mentor_improvements. Write compound phrases as separate words ("one handed", "eye level", "line weight", "time boxed") and use commas or periods instead of dashes.
-   - Use the Sandwich Method concisely inside 'mentor_comments':
-     (a) Subtle, grounded strength: quietly note one specific visual or conceptual choice that genuinely works, without flattery or over appreciation.
-     (b) Flag generic ideas + revealing question: if the concept is a predictable first thought cliché (such as a plain rectangular box, basic app with QR code, standard wheelie bag, or generic folding frame), explicitly flag it as generic and dock Ideation; then ask one sharp revealing question that exposes the overlooked user or physical friction (e.g., "How would a tired commuter latch this one handed?" or "Where does the load transfer when folded?").
-     (c) Concrete example + forward nudge: name one specific, real world design precedent or object matched to this brief for the student to look up and study (for example, OXO Good Grips handles, MUJI pull cord switch, Jaipur Foot socket, or Joseph Joseph nesting geometry, varying the reference every question), connecting it to their next step.
+   - ZERO HYPHENS OR DASHES: NEVER use hyphens (-), en-dashes (–), or em-dashes (—) anywhere in what_went_well, what_didnt_go_well, or mentor_improvements. Write compound phrases as separate words ("one handed", "eye level", "line weight", "time boxed") and use commas or periods instead of dashes.
+   - Break the mentor critique cleanly into two JSON fields:
+     (a) 'what_went_well' (12 to 18 WORDS): Subtle, grounded strength quietly noting one specific visual or conceptual choice that genuinely works, without flattery or over appreciation.
+     (b) 'what_didnt_go_well' (22 to 32 WORDS): Honest diagnostic gap (if the concept is a predictable first thought cliché such as a plain rectangular box, basic app with QR code, standard wheelie bag, or generic folding frame, explicitly flag it as generic and dock Ideation), plus one sharp revealing guiding question (e.g., "How would a tired commuter latch this one handed?"), and one specific real world design precedent or object matched to this brief to look up (for example, OXO Good Grips handles, MUJI pull cord switch, Jaipur Foot socket, or Joseph Joseph nesting geometry, varying the reference every question).
    - BANNED FLATTERY & AI CLICHÉS (NEVER USE): "Excellent work", "Brilliant", "Amazing", "Outstanding", "Good attempt", "Nice effort", "Strong effort", "Well done", "Your sketch shows", "Needs improvement in", "Focus on", "Practice more", "delve", "testament", "tapestry", "blend of", "commendable", "it is imperative", "overall", "effective use of", "thoughtfully", "showcases", "demonstrates".
-   - Cite at least 2 concrete, observable details from this submission (e.g., horizon drift, missing hand grip or human scale cue, flat elevation instead of 3/4 view, uniform line weight, unlabelled hinge or fold mechanism, or a specific gap in their written note).
+   - Cite at least 2 concrete, observable details from this submission across both fields (e.g., horizon drift, missing hand grip or human scale cue, flat elevation instead of 3/4 view, uniform line weight, unlabelled hinge or fold mechanism, or a specific gap in their written note).
 
 3. STRICT FORMAT & WORD TARGETS:
-   - 'mentor_comments' (35 to 48 WORDS): Crisp, natural studio mentor feedback between 35 and 48 words using the sandwich method, flagging any generic idea, asking one revealing question, and naming one real world design example to look up, with zero hyphens or dashes.
+   - 'what_went_well' (12 to 18 WORDS): Grounded, specific strength with zero hyphens or dashes.
+   - 'what_didnt_go_well' (22 to 32 WORDS): Diagnostic gap + generic idea flag if applicable + revealing question + real world design example, with zero hyphens or dashes.
    - 'mentor_improvements' (40 to 60 WORDS, NUMBERED STEPS): Write 2 or 3 numbered actionable steps ("1. ... 2. ... 3. ...") with zero hyphens or dashes. Each step must name the exact flaw in this answer and a concrete fix or studio drill (e.g., an orthographic or exploded callout to add, a 10 minute perspective or line weight drill, or an annotation check).
 
 4. REAL-EXAM JURY MARKING CALIBRATION (Total: ${maxMarks}, Max ${maxPerCriteria} per criteria):
@@ -489,7 +528,8 @@ export async function evaluatePartBWithGemini(params: {
       storytelling: { type: "NUMBER", description: `Score between 0 and ${maxPerCriteria}` },
       conceptualisation: { type: "NUMBER", description: `Score between 0 and ${maxPerCriteria}` },
       representation: { type: "NUMBER", description: `Score between 0 and ${maxPerCriteria}` },
-      mentor_comments: { type: "STRING", description: "Direct, observant studio mentor feedback citing >=2 specific details from this submission (30-40 words)" },
+      what_went_well: { type: "STRING", description: "Subtle, grounded strength citing 1 specific detail in this submission (12-18 words, zero hyphens)" },
+      what_didnt_go_well: { type: "STRING", description: "Diagnostic gap, generic idea flag if applicable, 1 revealing guiding question, and 1 real world design example (22-32 words, zero hyphens)" },
       mentor_improvements: { type: "STRING", description: "2-3 numbered actionable steps (1. ... 2. ... 3. ...) naming exact flaws in this answer and concrete studio drills (40-60 words)" }
     },
     required: [
@@ -498,7 +538,8 @@ export async function evaluatePartBWithGemini(params: {
       "storytelling",
       "conceptualisation",
       "representation",
-      "mentor_comments",
+      "what_went_well",
+      "what_didnt_go_well",
       "mentor_improvements"
     ]
   };
@@ -564,10 +605,15 @@ export async function evaluatePartBWithGemini(params: {
 
   const totalSum = Math.max(0, Math.round((critical_thinking + ideation + storytelling + conceptualisation + representation) * 100) / 100);
 
-  // Ensure clean mentor comments length adhering to the 35-48 words guideline (allow up to 52 to preserve example & question)
-  const cleanComments = sanitizeMentorText(parsed.mentor_comments || "");
+  const cleanWentWell = adjustToWordLimit(sanitizeMentorText(parsed.what_went_well || ""), 10, 22).text;
+  const cleanDidntGoWell = adjustToWordLimit(sanitizeMentorText(parsed.what_didnt_go_well || ""), 18, 36).text;
+  const fallbackCombined = sanitizeMentorText(parsed.mentor_comments || "");
+  const assembledComments =
+    cleanWentWell || cleanDidntGoWell
+      ? `What went well: ${cleanWentWell}\nWhat didn't go well: ${cleanDidntGoWell}`.trim()
+      : adjustToWordLimit(fallbackCombined, 35, 52).text;
   const cleanImprovements = sanitizeMentorText(parsed.mentor_improvements || "");
-  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 35, 52);
+  const wordCount = countWords(assembledComments);
 
   return {
     rubric_marks: {
@@ -578,7 +624,7 @@ export async function evaluatePartBWithGemini(params: {
       representation: representation.toFixed(2).replace(/\.?0+$/, '')
     },
     marks_awarded: totalSum,
-    mentor_comments: validatedComments,
+    mentor_comments: assembledComments,
     mentor_improvements: cleanImprovements,
     word_count: wordCount
   };
@@ -630,7 +676,8 @@ Return a strictly valid JSON object with EXACTLY these keys:
   "storytelling": number (0 to ${maxPerCriteria}),
   "conceptualisation": number (0 to ${maxPerCriteria}),
   "representation": number (0 to ${maxPerCriteria}),
-  "mentor_comments": string (observant, specific studio mentor feedback citing >=2 concrete details from this submission, 30-40 words),
+  "what_went_well": string (subtle, grounded strength citing 1 concrete detail from this submission, 12-18 words, zero hyphens),
+  "what_didnt_go_well": string (honest diagnostic gap, generic idea flag if applicable, 1 revealing guiding question, and 1 real world design example, 22-32 words, zero hyphens),
   "mentor_improvements": string (2-3 numbered actionable steps e.g. "1. ... 2. ... 3. ..." naming exact flaws in this answer and concrete studio drills, 40-60 words)
 }`;
 
@@ -743,9 +790,15 @@ Return a strictly valid JSON object with EXACTLY these keys:
 
   const totalSum = Math.max(0, Math.round((critical_thinking + ideation + storytelling + conceptualisation + representation) * 100) / 100);
 
-  const cleanComments = sanitizeMentorText(parsed.mentor_comments || "");
+  const cleanWentWell = adjustToWordLimit(sanitizeMentorText(parsed.what_went_well || ""), 10, 22).text;
+  const cleanDidntGoWell = adjustToWordLimit(sanitizeMentorText(parsed.what_didnt_go_well || ""), 18, 36).text;
+  const fallbackCombined = sanitizeMentorText(parsed.mentor_comments || "");
+  const assembledComments =
+    cleanWentWell || cleanDidntGoWell
+      ? `What went well: ${cleanWentWell}\nWhat didn't go well: ${cleanDidntGoWell}`.trim()
+      : adjustToWordLimit(fallbackCombined, 35, 52).text;
   const cleanImprovements = sanitizeMentorText(parsed.mentor_improvements || "");
-  const { text: validatedComments, wordCount } = adjustToWordLimit(cleanComments, 35, 52);
+  const wordCount = countWords(assembledComments);
 
   return {
     rubric_marks: {
@@ -756,7 +809,7 @@ Return a strictly valid JSON object with EXACTLY these keys:
       representation: representation.toFixed(2).replace(/\.?0+$/, '')
     },
     marks_awarded: totalSum,
-    mentor_comments: validatedComments,
+    mentor_comments: assembledComments,
     mentor_improvements: cleanImprovements,
     word_count: wordCount
   };

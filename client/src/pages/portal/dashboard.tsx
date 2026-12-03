@@ -15,6 +15,7 @@ import { PortalWeeklyUpdatesModal } from "@/prep-tracker/components/PortalWeekly
 import { ExamCountdownTimer } from "@/prep-tracker/components/ExamCountdownTimer";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { formatScore, resolvePartBMaxMarks, isValidUuid } from "@/lib/utils";
+import { parseMentorFeedback } from "@/lib/geminiEvaluation";
 import { runStartupCacheCleanup, safeSessionSet, safeLocalSet } from "@/lib/cacheManager";
 
 const PortalPrepTrackerSection = lazy(() =>
@@ -23,6 +24,9 @@ const PortalPrepTrackerSection = lazy(() =>
 const CustomTestCreatorModal = lazy(() => import("./CustomTestCreatorModal"));
 const QuestionBankView = lazy(() =>
   import("./question-bank/QuestionBankView").then(m => ({ default: m.QuestionBankView }))
+);
+const BestSketchesView = lazy(() =>
+  import("./BestSketchesView").then(m => ({ default: m.BestSketchesView }))
 );
 const CustomScatterTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length && payload[0] && payload[0].payload) {
@@ -2424,6 +2428,12 @@ export default function PortalDashboard() {
               <Lightbulb className="w-4 h-4" /> Study Materials
             </button>
             <button
+              onClick={() => setActiveTab('best-sketches')}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'best-sketches' ? 'bg-primary/10 text-primary' : 'text-foreground/70 hover:bg-black/5 hover:text-foreground'}`}
+            >
+              <Star className="w-4 h-4" /> Best Sketches
+            </button>
+            <button
               onClick={() => { if (hasActiveAccess) { setActiveTab('assignments'); fetchAssignments(); } else { setShowPremiumModal(true); } }}
               className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'assignments' ? 'bg-primary/10 text-primary' : !hasActiveAccess ? 'text-foreground/30 cursor-default' : 'text-foreground/70 hover:bg-black/5 hover:text-foreground'}`}
             >
@@ -2477,7 +2487,7 @@ export default function PortalDashboard() {
         <div className="max-w-[96%] xl:max-w-[94%] 2xl:max-w-[92%] mx-auto px-4 sm:px-6 md:px-8 py-6 md:py-8">
           <div className={activeTab === 'tracker' ? 'mb-5' : 'mb-10'}>
             <h1 className="text-2xl sm:text-3xl font-bold text-[#262626] tracking-tight">
-              {activeTab === 'overview' ? 'Dashboard Overview' : activeTab === 'tracker' ? 'Exam Tracker 2027' : activeTab === 'progress' ? 'Performance Analytics' : activeTab === 'leaderboard' ? 'Global Leaderboard' : activeTab === 'questions' ? 'Question Bank' : activeTab === 'materials' ? 'Study Materials' : activeTab === 'assignments' ? 'Class Assignments' : activeTab === 'notes' ? 'Class Notes' : 'Profile Settings'}
+              {activeTab === 'overview' ? 'Dashboard Overview' : activeTab === 'tracker' ? 'Exam Tracker 2027' : activeTab === 'progress' ? 'Performance Analytics' : activeTab === 'leaderboard' ? 'Global Leaderboard' : activeTab === 'questions' ? 'Question Bank' : activeTab === 'best-sketches' ? 'Best Sketches' : activeTab === 'materials' ? 'Study Materials' : activeTab === 'assignments' ? 'Class Assignments' : activeTab === 'notes' ? 'Class Notes' : 'Profile Settings'}
             </h1>
             <p className="text-foreground/60 mt-1">
               {Array.isArray(candidate?.program_ids) && candidate.program_ids.length > 0 ? `Preparing for ${programs.filter(p => candidate.program_ids.includes(p.id)).map(p => p.name).join(' & ')}` : 'Welcome to the candidate portal'}
@@ -3580,12 +3590,33 @@ export default function PortalDashboard() {
                                         <p className="text-xs font-bold text-primary mb-1">Question {i + 1} ({r.exam_questions?.topics?.[0] || 'Subjective Sketching'})</p>
                                         <p className="text-xs font-semibold text-[#262626]">Marks: <span className="text-green-600">{r.marks_awarded != null ? formatScore(r.marks_awarded) : '—'} / {resolvePartBMaxMarks(r.exam_questions || r, attemptObj?.exam_tests, r.marks_awarded)}</span></p>
                                         
-                                        {r.mentor_comments && (
-                                          <div className="bg-black/5 p-2 rounded-lg text-xs mt-2 font-medium text-foreground/70">
-                                            <span className="font-bold text-foreground block mb-0.5">Critique:</span>
-                                            {r.mentor_comments}
-                                          </div>
-                                        )}
+                                        {r.mentor_comments && (() => {
+                                          const fb = parseMentorFeedback(r.mentor_comments);
+                                          if (fb.isStructured) {
+                                            return (
+                                              <div className="space-y-1.5 mt-2">
+                                                {fb.wentWell && (
+                                                  <div className="bg-emerald-50/70 border border-emerald-200/70 p-2 rounded-lg text-xs font-medium text-emerald-950">
+                                                    <span className="font-bold text-emerald-800 block mb-0.5">What went well:</span>
+                                                    {fb.wentWell}
+                                                  </div>
+                                                )}
+                                                {fb.didntGoWell && (
+                                                  <div className="bg-amber-50/70 border border-amber-200/70 p-2 rounded-lg text-xs font-medium text-amber-950">
+                                                    <span className="font-bold text-amber-800 block mb-0.5">What didn&apos;t go well:</span>
+                                                    {fb.didntGoWell}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            );
+                                          }
+                                          return (
+                                            <div className="bg-black/5 p-2 rounded-lg text-xs mt-2 font-medium text-foreground/70">
+                                              <span className="font-bold text-foreground block mb-0.5">Critique:</span>
+                                              {r.mentor_comments}
+                                            </div>
+                                          );
+                                        })()}
                                         {r.mentor_improvements && (
                                           <div className="bg-green-50/50 p-2 rounded-lg text-xs mt-1.5 font-medium text-green-800">
                                             <span className="font-bold text-green-900 block mb-0.5">Actions to Improve:</span>
@@ -4069,6 +4100,12 @@ export default function PortalDashboard() {
                   setShowCustomTestModal(true);
                 }}
               />
+            </Suspense>
+          )}
+
+          {activeTab === 'best-sketches' && (
+            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>}>
+              <BestSketchesView />
             </Suspense>
           )}
 
