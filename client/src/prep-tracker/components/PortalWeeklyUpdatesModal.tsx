@@ -23,10 +23,33 @@ export interface WeeklyRelease {
 
 export const PORTAL_RELEASES: WeeklyRelease[] = [
   {
+    version: 'v2.12.0',
+    weekLabel: 'Best Sketches Gallery & 2-Part Part B Feedback',
+    releaseDate: 'Thu 03 Dec 2026',
+    isLatest: true,
+    items: [
+      {
+        type: 'feature',
+        title: 'Best Sketches Reference Gallery (B.Des & M.Des)',
+        description: 'Browse standout Part B submissions curated by mentors under Resources → Best Sketches. Filter by Exam (NID, UCEED, CEED), Degree Level (B.Des / M.Des), or Topic, and inspect zoomable multi-page sketches alongside 5-axis rubric scores and mentor highlights.',
+      },
+      {
+        type: 'feature',
+        title: 'Structured 2-Part Part B Mentor Feedback',
+        description: 'Your Part B evaluation reviews now separate feedback into What went well and What didn\'t go well, paired with numbered actionable drills, real-world design precedents to study, and stricter exam-jury marking calibration.',
+      },
+      {
+        type: 'fix',
+        title: 'Question Bank Pagination, M.Des Filters & Automatic Cache Cleanup',
+        description: 'Fixed Question Bank pagination past page 2, restored M.Des + NID DAT filtering, improved Extended Mock Test visibility, cleaned up Detailed Test History card wrapping, and added automatic startup browser cache cleanup.',
+      },
+    ],
+  },
+  {
     version: 'v2.11.0',
     weekLabel: 'Question Bank V2: Streams, Current Affairs & High-Speed Search',
     releaseDate: 'Fri 27 Nov 2026',
-    isLatest: true,
+    isLatest: false,
     items: [
       {
         type: 'feature',
