@@ -10,6 +10,8 @@ CREATE INDEX IF NOT EXISTS idx_exam_responses_best_sketch
   WHERE is_best_sketch = true;
 
 -- Privacy-safe RPC returning only non-PII reference fields for featured sketches
+DROP FUNCTION IF EXISTS public.get_best_sketches();
+
 CREATE OR REPLACE FUNCTION public.get_best_sketches()
 RETURNS TABLE (
   response_id UUID,
@@ -17,6 +19,7 @@ RETURNS TABLE (
   question_text TEXT,
   question_media_url TEXT,
   exam_name TEXT,
+  level_category TEXT,
   topic TEXT,
   max_marks NUMERIC,
   file_url TEXT,
@@ -39,7 +42,24 @@ AS $$
     q.id AS question_id,
     COALESCE(q.content_text, '') AS question_text,
     q.media_url AS question_media_url,
-    COALESCE(p.name, t.title, 'Design Mock') AS exam_name,
+    CASE
+      WHEN COALESCE(t.title, p.name, '') ILIKE '%UCEED%' THEN 'UCEED'
+      WHEN COALESCE(t.title, p.name, '') ILIKE '%CEED%' THEN 'CEED'
+      WHEN COALESCE(t.title, p.name, '') ILIKE '%NIFT%' THEN 'NIFT'
+      WHEN COALESCE(t.title, p.name, '') ILIKE '%NID%' THEN 'NID'
+      ELSE COALESCE(p.name, t.title, 'Design Mock')
+    END AS exam_name,
+    COALESCE(
+      NULLIF(trim(to_jsonb(q)->>'level'), ''),
+      CASE
+        WHEN to_jsonb(t)->>'program_format' = 'masters' THEN 'M.Des'
+        WHEN to_jsonb(t)->>'program_format' = 'bachelors' THEN 'B.Des'
+        WHEN to_jsonb(t)->>'program_format' = 'both' THEN 'B.Des & M.Des'
+        WHEN COALESCE(t.title, p.name, '') ~* '(m\.?des|ceed)' THEN 'M.Des'
+        WHEN COALESCE(t.title, p.name, '') ~* '(b\.?des|uceed)' THEN 'B.Des'
+        ELSE 'General'
+      END
+    ) AS level_category,
     COALESCE(q.topics[1], q.pyq_tag, 'Subjective Sketching') AS topic,
     COALESCE(
       NULLIF((to_jsonb(tq)->>'marks')::numeric, 0),

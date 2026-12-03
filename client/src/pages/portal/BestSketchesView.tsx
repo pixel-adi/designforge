@@ -24,6 +24,7 @@ export interface BestSketchItem {
   question_text: string;
   question_media_url: string | null;
   exam_name: string;
+  level_category?: string;
   topic: string;
   max_marks: number;
   file_url: string;
@@ -84,6 +85,7 @@ export function BestSketchesView() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [examFilter, setExamFilter] = useState<string>("all");
+  const [levelFilter, setLevelFilter] = useState<string>("all");
   const [topicFilter, setTopicFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
@@ -130,6 +132,11 @@ export function BestSketchesView() {
     const q = searchQuery.trim().toLowerCase();
     return sketches.filter((item) => {
       if (examFilter !== "all" && item.exam_name !== examFilter) return false;
+      if (levelFilter !== "all") {
+        const lvl = (item.level_category || "").toLowerCase();
+        if (levelFilter === "B.Des" && !lvl.includes("b.des")) return false;
+        if (levelFilter === "M.Des" && !lvl.includes("m.des")) return false;
+      }
       if (topicFilter !== "all" && item.topic !== topicFilter) return false;
       if (!q) return true;
       const { wentWell } = parseMentorFeedback(item.mentor_comments);
@@ -137,11 +144,12 @@ export function BestSketchesView() {
         cleanPlainText(item.question_text).toLowerCase().includes(q) ||
         item.topic.toLowerCase().includes(q) ||
         item.exam_name.toLowerCase().includes(q) ||
+        (item.level_category || "").toLowerCase().includes(q) ||
         item.author_first_name.toLowerCase().includes(q) ||
         wentWell.toLowerCase().includes(q)
       );
     });
-  }, [sketches, examFilter, topicFilter, searchQuery]);
+  }, [sketches, examFilter, levelFilter, topicFilter, searchQuery]);
 
   const openSketchModal = (item: BestSketchItem) => {
     setSelectedSketch(item);
@@ -199,6 +207,16 @@ export function BestSketchesView() {
                 {ex}
               </option>
             ))}
+          </select>
+          <select
+            aria-label="Filter by degree category"
+            value={levelFilter}
+            onChange={(e) => setLevelFilter(e.target.value)}
+            className="h-9 px-3 rounded-lg border border-black/10 bg-[#F8F9FA] text-sm font-medium text-[#262626]"
+          >
+            <option value="all">All Levels (B.Des &amp; M.Des)</option>
+            <option value="B.Des">B.Des</option>
+            <option value="M.Des">M.Des</option>
           </select>
           <select
             aria-label="Filter by topic"
@@ -284,6 +302,11 @@ export function BestSketchesView() {
                     <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2 py-0.5 rounded-md">
                       {item.exam_name}
                     </span>
+                    {item.level_category && (
+                      <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70 px-2 py-0.5 rounded-md">
+                        {item.level_category}
+                      </span>
+                    )}
                     <span className="text-[10px] font-semibold bg-black/5 text-foreground/70 px-2 py-0.5 rounded-md truncate max-w-[180px]">
                       {item.topic}
                     </span>
@@ -332,6 +355,11 @@ export function BestSketchesView() {
                       <span className="text-xs font-semibold bg-primary/10 text-primary px-2.5 py-0.5 rounded-full">
                         {selectedSketch.exam_name}
                       </span>
+                      {selectedSketch.level_category && (
+                        <span className="text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70 px-2.5 py-0.5 rounded-full">
+                          {selectedSketch.level_category}
+                        </span>
+                      )}
                       <span className="text-xs font-medium bg-black/5 text-foreground/70 px-2.5 py-0.5 rounded-full">
                         {selectedSketch.topic}
                       </span>
