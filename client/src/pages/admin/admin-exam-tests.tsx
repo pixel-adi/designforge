@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ClipboardList, PlusCircle, CheckCircle2, Search, ArrowLeft, Loader2, FileText, Clock, Trash2, Filter, Settings, Wand2, RefreshCw, FileDown, Zap, Plus, Sparkles, Upload, Image as ImageIcon, AlertCircle, Check, CalendarPlus, Calendar } from "lucide-react";
+import { ClipboardList, PlusCircle, CheckCircle2, Search, ArrowLeft, Loader2, FileText, Clock, Trash2, Filter, Settings, Wand2, RefreshCw, FileDown, Zap, Plus, Sparkles, Upload, Image as ImageIcon, AlertCircle, Check, CalendarPlus, Calendar, Pencil } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { sanitizeHtml, cleanPlainText } from "@/lib/sanitize";
@@ -308,14 +309,19 @@ export default function AdminExamTests() {
     });
   };
 
-  // Inline Question Creation Modal State (Part A & Part B)
+  // Inline Question Creation & Editing Modal State (Part A & Part B)
+  const queryClient = useQueryClient();
   const [createQModalOpen, setCreateQModalOpen] = useState(false);
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [createQPart, setCreateQPart] = useState<'A' | 'B'>('B');
   const [createQType, setCreateQType] = useState<'MCQ' | 'MSQ' | 'NAT' | 'SUBJECTIVE'>('SUBJECTIVE');
   const [createQDifficulty, setCreateQDifficulty] = useState<'Low' | 'Medium' | 'High'>('Medium');
+  const [createQLevel, setCreateQLevel] = useState<string>('');
+  const [createQStream, setCreateQStream] = useState<string>('');
   const [createQContent, setCreateQContent] = useState('');
   const [createQMediaFile, setCreateQMediaFile] = useState<File | null>(null);
   const [createQMediaPreview, setCreateQMediaPreview] = useState<string | null>(null);
+  const [createQExistingMediaUrl, setCreateQExistingMediaUrl] = useState<string | null>(null);
   const [createQPyqTag, setCreateQPyqTag] = useState('');
   const [createQTopics, setCreateQTopics] = useState('');
   const [createQMarks, setCreateQMarks] = useState<number>(20);
@@ -328,6 +334,7 @@ export default function AdminExamTests() {
   ]);
 
   const openCreateQuestion = (part: 'A' | 'B', preferredType?: string) => {
+    setEditingQuestionId(null);
     setCreateQPart(part);
     if (part === 'B') {
       setCreateQType('SUBJECTIVE');
@@ -346,11 +353,57 @@ export default function AdminExamTests() {
       ]);
     }
     setCreateQDifficulty('Medium');
+    setCreateQLevel('');
+    setCreateQStream('');
     setCreateQContent('');
     setCreateQMediaFile(null);
     setCreateQMediaPreview(null);
+    setCreateQExistingMediaUrl(null);
     setCreateQPyqTag('');
     setCreateQTopics('');
+    setCreateQModalOpen(true);
+  };
+
+  const openEditQuestion = async (q: any) => {
+    setEditingQuestionId(q.id);
+    const qPart: 'A' | 'B' = q.part === 'A' ? 'A' : 'B';
+    setCreateQPart(qPart);
+    const qType = qPart === 'B' ? 'SUBJECTIVE' : (q.type || 'MCQ');
+    setCreateQType(qType);
+    setCreateQDifficulty(q.difficulty || 'Medium');
+    setCreateQLevel(q.level || '');
+    setCreateQStream(q.stream || '');
+    setCreateQContent(q.content_text || '');
+    setCreateQMediaFile(null);
+    setCreateQExistingMediaUrl(q.media_url || null);
+    setCreateQMediaPreview(q.media_url || null);
+    setCreateQPyqTag(q.pyq_tag || '');
+    setCreateQTopics(Array.isArray(q.topics) ? q.topics.join(', ') : '');
+    setCreateQMarks(Number(q.marks) > 0 ? Number(q.marks) : 20);
+
+    if (qPart === 'A') {
+      let opts = Array.isArray(q.exam_options) ? q.exam_options : null;
+      if (!opts || opts.length === 0) {
+        const { data: fetchedOpts } = await supabase
+          .from('exam_options')
+          .select('id, content_text, is_correct, media_url')
+          .eq('question_id', q.id);
+        opts = fetchedOpts || [];
+      }
+      if (qType === 'NAT') {
+        setCreateQOptions([{ content_text: opts[0]?.content_text || '', is_correct: true }]);
+      } else {
+        const normalized = opts.map((o: any) => ({
+          content_text: o.content_text || '',
+          is_correct: Boolean(o.is_correct),
+        }));
+        while (normalized.length < 4) {
+          normalized.push({ content_text: '', is_correct: false });
+        }
+        setCreateQOptions(normalized);
+      }
+    }
+
     setCreateQModalOpen(true);
   };
 
@@ -394,7 +447,7 @@ export default function AdminExamTests() {
 
     setCreateQSaving(true);
     try {
-      let uploadedMediaUrl: string | null = null;
+      let uploadedMediaUrl: string | null = editingQuestionId ? createQExistingMediaUrl : null;
       if (createQMediaFile) {
         const fileExt = createQMediaFile.name.split('.').pop();
         const cleanTag = (createQPyqTag || 'INLINE').replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
@@ -407,30 +460,75 @@ export default function AdminExamTests() {
       }
 
       const topicsArr = createQTopics.split(',').map(t => t.trim()).filter(Boolean);
-      const questionPayload = {
+      const questionPayload: Record<string, any> = {
         type: createQType,
         part: createQPart,
         difficulty: createQDifficulty,
+        level: createQLevel.trim() || null,
+        stream: createQStream.trim() || null,
         content_text: createQContent.trim(),
         media_url: uploadedMediaUrl,
         topics: topicsArr,
         pyq_tag: createQPyqTag.trim() || null
       };
 
+      if (editingQuestionId) {
+        const { data: updatedQ, error: updErr } = await supabase
+          .from('exam_questions')
+          .update(questionPayload)
+          .eq('id', editingQuestionId)
+          .select()
+          .single();
+        if (updErr) throw updErr;
+
+        let updatedOpts: any[] = [];
+        await supabase.from('exam_options').delete().eq('question_id', editingQuestionId);
+        if (createQPart === 'A') {
+          const optsToInsert = (createQType === 'NAT' ? [createQOptions[0]] : createQOptions).map(opt => ({
+            question_id: editingQuestionId,
+            content_text: opt.content_text.trim(),
+            is_correct: createQType === 'NAT' ? true : opt.is_correct
+          }));
+          const { data: insOpts } = await supabase.from('exam_options').insert(optsToInsert).select();
+          updatedOpts = insOpts || optsToInsert;
+        }
+
+        const mergedUpdated = {
+          ...updatedQ,
+          exam_options: updatedOpts,
+          marks: createQPart === 'B' ? Number(createQMarks) : undefined
+        };
+
+        setSelectedQuestions(prev => prev.map(sq => sq.id === editingQuestionId ? { ...sq, ...mergedUpdated } : sq));
+        setQuestionsBank(prev => prev.map(bq => bq.id === editingQuestionId ? { ...bq, ...mergedUpdated } : bq));
+        queryClient.invalidateQueries({ queryKey: ['admin-exam-questions'] });
+
+        toast({
+          title: "Question Updated in Bank",
+          description: `Changes to Part ${createQPart} question have been saved to the Question Bank and this test.`
+        });
+        setEditingQuestionId(null);
+        setCreateQModalOpen(false);
+        return;
+      }
+
       const { data: insertedQ, error: insErr } = await supabase.from('exam_questions').insert(questionPayload).select().single();
       if (insErr) throw insErr;
 
+      let insertedOpts: any[] = [];
       if (createQPart === 'A' && insertedQ) {
         const optsToInsert = (createQType === 'NAT' ? [createQOptions[0]] : createQOptions).map(opt => ({
           question_id: insertedQ.id,
           content_text: opt.content_text.trim(),
           is_correct: createQType === 'NAT' ? true : opt.is_correct
         }));
-        await supabase.from('exam_options').insert(optsToInsert);
+        const { data: insOpts } = await supabase.from('exam_options').insert(optsToInsert).select();
+        insertedOpts = insOpts || optsToInsert;
       }
 
       const newQuestionObj = {
         ...insertedQ,
+        exam_options: insertedOpts,
         marks: createQPart === 'B' ? Number(createQMarks) : undefined
       };
 
@@ -453,7 +551,8 @@ export default function AdminExamTests() {
       }));
 
       // Update question bank cache
-      setQuestionsBank(prev => [insertedQ, ...prev]);
+      setQuestionsBank(prev => [newQuestionObj, ...prev]);
+      queryClient.invalidateQueries({ queryKey: ['admin-exam-questions'] });
 
       toast({
         title: "Question Created & Attached! 🎉",
@@ -462,7 +561,7 @@ export default function AdminExamTests() {
       setCreateQModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      toast({ title: "Failed to create question", description: err.message, variant: "destructive" });
+      toast({ title: editingQuestionId ? "Failed to update question" : "Failed to create question", description: err.message, variant: "destructive" });
     } finally {
       setCreateQSaving(false);
     }
@@ -2135,6 +2234,17 @@ export default function AdminExamTests() {
                               </div>
                             )}
 
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0 text-primary hover:bg-primary/10"
+                              onClick={() => openEditQuestion(q)}
+                              title="Edit question & update Question Bank"
+                              aria-label="Edit question"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </Button>
+
                             <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-red-500 hover:bg-red-50" onClick={() => toggleQuestionSelection(q)}>
                               <Trash2 className="w-4 h-4" />
                             </Button>
@@ -2503,6 +2613,7 @@ export default function AdminExamTests() {
                       <th className="p-4 font-semibold">Content Snippet</th>
                       <th className="p-4 w-24 font-semibold">Diff</th>
                       <th className="p-4 w-40 font-semibold">Tags/PYQ</th>
+                      <th className="p-4 w-16 text-center font-semibold">Edit</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/5">
@@ -2540,6 +2651,22 @@ export default function AdminExamTests() {
                               {q.topics && q.topics.length > 0 && <span className="text-[10px] text-foreground/60 font-medium truncate w-36" title={q.topics.join(', ')}>{q.topics[0]}...</span>}
                             </div>
                           </td>
+                          <td className="p-4 text-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0 text-primary hover:bg-primary/10"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditQuestion(q);
+                              }}
+                              title="Edit question & update Question Bank"
+                              aria-label="Edit bank question"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </Button>
+                          </td>
                         </tr>
                       );
                     })}
@@ -2575,12 +2702,14 @@ export default function AdminExamTests() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Plus className="w-4 h-4" />
+              {editingQuestionId ? <Pencil className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             </span>
-            Create New Question (Part {createQPart})
+            {editingQuestionId ? `Edit Question (Part ${createQPart})` : `Create New Question (Part ${createQPart})`}
           </DialogTitle>
           <DialogDescription>
-            This question will be saved into the central Question Bank and immediately attached to this test.
+            {editingQuestionId
+              ? "Changes saved here update the central Question Bank and this test immediately."
+              : "This question will be saved into the central Question Bank and immediately attached to this test."}
           </DialogDescription>
         </DialogHeader>
 
@@ -2676,6 +2805,39 @@ export default function AdminExamTests() {
             </div>
           </div>
 
+          {/* Level (B.Des / M.Des) & Design Stream */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label className="text-xs font-bold text-foreground/70 mb-1.5 block">Degree Level</Label>
+              <select
+                aria-label="Degree Level"
+                value={createQLevel}
+                onChange={(e) => setCreateQLevel(e.target.value)}
+                className="w-full h-9 rounded-lg border border-black/10 px-3 bg-white text-xs font-semibold outline-none"
+              >
+                <option value="">Unspecified</option>
+                <option value="B.Des">B.Des</option>
+                <option value="M.Des">M.Des</option>
+                <option value="Both">Both (B.Des &amp; M.Des)</option>
+              </select>
+            </div>
+
+            <div>
+              <Label className="text-xs font-bold text-foreground/70 mb-1.5 block">Design Stream (Optional)</Label>
+              <select
+                aria-label="Design Stream"
+                value={createQStream}
+                onChange={(e) => setCreateQStream(e.target.value)}
+                className="w-full h-9 rounded-lg border border-black/10 px-3 bg-white text-xs font-semibold outline-none"
+              >
+                <option value="">None / General</option>
+                {STREAM_OPTIONS.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           {/* Part B Marks Allotment */}
           {createQPart === 'B' && (
             <div className="p-3 bg-primary/5 rounded-xl border border-primary/20 space-y-1.5">
@@ -2723,12 +2885,13 @@ export default function AdminExamTests() {
           <div>
             <Label className="text-xs font-bold text-foreground/70 mb-1.5 block flex items-center justify-between">
               <span>Reference Diagram / Media (Optional)</span>
-              {createQMediaFile && (
+              {(createQMediaFile || createQMediaPreview) && (
                 <button
                   type="button"
                   onClick={() => {
                     setCreateQMediaFile(null);
                     setCreateQMediaPreview(null);
+                    setCreateQExistingMediaUrl(null);
                   }}
                   className="text-red-500 hover:underline text-[11px]"
                 >
@@ -2739,7 +2902,7 @@ export default function AdminExamTests() {
             {createQMediaPreview ? (
               <div className="relative border rounded-xl overflow-hidden p-2 bg-background/50 flex items-center gap-3">
                 <img src={createQMediaPreview} alt="Preview" className="h-16 w-16 object-cover rounded-lg border" />
-                <span className="text-xs text-foreground/60 truncate">{createQMediaFile?.name}</span>
+                <span className="text-xs text-foreground/60 truncate">{createQMediaFile?.name || "Current question image"}</span>
               </div>
             ) : (
               <label className="flex items-center justify-center gap-2 border-2 border-dashed border-black/10 rounded-xl p-3 bg-background/30 hover:bg-black/5 cursor-pointer text-xs text-foreground/60 transition-colors">
@@ -2846,7 +3009,7 @@ export default function AdminExamTests() {
             className="gap-2 bg-primary hover:bg-primary/90 text-white rounded-xl h-9 px-5 text-xs shadow-md shadow-primary/20"
           >
             {createQSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-            Save to Bank & Add to Test
+            {editingQuestionId ? "Save Changes to Question Bank" : "Save to Bank & Add to Test"}
           </Button>
         </DialogFooter>
       </DialogContent>
