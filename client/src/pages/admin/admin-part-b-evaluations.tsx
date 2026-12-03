@@ -1496,12 +1496,12 @@ export default function AdminPartBEvaluations() {
       let successCount = 0;
       const failureErrors: string[] = [];
 
-      const BATCH_CONCURRENCY = 2;
+      const BATCH_CONCURRENCY = 1;
       const generatedFeedback: Array<{ comment: string; improvement: string }> = [];
       setBatchProgress({
         current: 0,
         total: responses.length,
-        currentQuestion: `Evaluating ${responses.length} questions (up to ${BATCH_CONCURRENCY} at a time)...`
+        currentQuestion: `Evaluating ${responses.length} questions sequentially for tailored non-repetitive feedback...`
       });
 
       const evaluateOne = async (resp: (typeof responses)[number], i: number) => {

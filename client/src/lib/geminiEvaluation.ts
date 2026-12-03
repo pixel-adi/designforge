@@ -350,11 +350,12 @@ export interface PreviousFeedbackSnippet {
 }
 
 const CRITIQUE_OPENING_LENSES = [
-  "Open by diagnosing the spatial perspective, proportion, or construction geometry of the primary sketch.",
-  "Open by evaluating how directly the proposed concept solves the user's core problem and unstated constraints.",
-  "Open by examining line-weight hierarchy, shading clarity, and visual communication flow.",
-  "Open by assessing human scale, ergonomics, and physical interaction logic in the drawing.",
-  "Open by critiquing material realism, joinery/mechanics, and annotation precision."
+  "Focus your critique primarily on spatial perspective, eye level, and 3D volume construction.",
+  "Focus your critique primarily on ergonomics, hand grip, reach, and physical user interaction.",
+  "Focus your critique primarily on joinery, material realism, and mechanical/structural logic.",
+  "Focus your critique primarily on human scale, environment context, and storytelling sequence.",
+  "Focus your critique primarily on line weight hierarchy, callouts, and visual communication clarity.",
+  "Focus your critique primarily on conceptual differentiation, unstated constraints, and real world usability."
 ];
 
 /**
@@ -375,8 +376,8 @@ export function buildMentorEvaluationPrompt(
   const prior = (options?.previousFeedback || []).slice(-6);
   const antiRepetitionBlock =
     prior.length > 0
-      ? `\n\nANTI-REPETITION MANDATE (CRITICAL):
-Earlier questions in this same student's paper already received the feedback below. You MUST NOT reuse their opening phrasing, sentence templates, adjectives, or suggest the same drill/exercise again. Tailor every word strictly to THIS submission's distinct visual and conceptual evidence:
+      ? `\n\nSTRICT ANTI-REPETITION MANDATE (CRITICAL):
+Earlier questions in this same student's paper already received the feedback below. You MUST NOT reuse their opening phrasing, sentence templates, critique angle, adjectives, or design precedents. If a prior question flagged a generic concept, diagnose a completely different concrete flaw in THIS submission:
 ${prior
   .map(
     (p, idx) =>
@@ -392,18 +393,18 @@ EXAM QUESTION (UNDERSTAND THE DEEP CONTEXT & CORE ASK):
 ${questionText.replace(/<[^>]*>/g, " ")}
 
 CORE EVALUATION DIRECTIVES:
-1. DEEP QUESTION CONTEXT UNDERSTANDING:
-   - Deconstruct the exact ask: What problem is being solved? Who is the user? What physical context, interaction sequence, scale, or ergonomics are implied?
-   - Judge whether the student genuinely solved this brief or sketched a surface cliché.
+1. QUESTION-SPECIFIC GROUNDING (CRITICAL):
+   - Deconstruct the exact ask of THIS question: What specific product, space, graphic, or system is being designed? Who is the user? What physical context, interaction sequence, scale, or ergonomics are implied?
+   - Both 'what_went_well' and 'what_didnt_go_well' MUST explicitly name the specific artifact/subject from THIS EXAM QUESTION and cite concrete visual details from THIS sketch. NEVER invent or repeat an unrelated object name (such as "tool organizer") if it is not in this question.
 
-2. HUMAN STUDIO VOICE & SANDWICH METHOD (NEVER AI-GENERATED, ZERO HYPENS):
+2. HUMAN STUDIO VOICE & TWO-PART CRITIQUE (NEVER AI-GENERATED, ZERO HYPHENS):
    - ${openingLens}
    - Write like a real veteran studio professor speaking across a desk: natural, varied sentence rhythm, zero textbook polish, zero robotic templates.
    - ZERO HYPHENS OR DASHES: NEVER use hyphens (-), en-dashes (–), or em-dashes (—) anywhere in what_went_well, what_didnt_go_well, or mentor_improvements. Write compound phrases as separate words ("one handed", "eye level", "line weight", "time boxed") and use commas or periods instead of dashes.
    - Break the mentor critique cleanly into two JSON fields:
-     (a) 'what_went_well' (12 to 18 WORDS): Subtle, grounded strength quietly noting one specific visual or conceptual choice that genuinely works, without flattery or over appreciation.
-     (b) 'what_didnt_go_well' (22 to 32 WORDS): Honest diagnostic gap (if the concept is a predictable first thought cliché such as a plain rectangular box, basic app with QR code, standard wheelie bag, or generic folding frame, explicitly flag it as generic and dock Ideation), plus one sharp revealing guiding question (e.g., "How would a tired commuter latch this one handed?"), and one specific real world design precedent or object matched to this brief to look up (for example, OXO Good Grips handles, MUJI pull cord switch, Jaipur Foot socket, or Joseph Joseph nesting geometry, varying the reference every question).
-   - BANNED FLATTERY & AI CLICHÉS (NEVER USE): "Excellent work", "Brilliant", "Amazing", "Outstanding", "Good attempt", "Nice effort", "Strong effort", "Well done", "Your sketch shows", "Needs improvement in", "Focus on", "Practice more", "delve", "testament", "tapestry", "blend of", "commendable", "it is imperative", "overall", "effective use of", "thoughtfully", "showcases", "demonstrates".
+     (a) 'what_went_well' (12 to 18 WORDS): Subtle, grounded strength quietly noting one specific visual or conceptual choice that genuinely works in THIS question, without flattery or over appreciation.
+     (b) 'what_didnt_go_well' (22 to 32 WORDS): Honest, question-specific diagnostic gap (if the concept is a predictable first thought cliché, explain specifically what part of THIS design feels standard and dock Ideation—never use vague boilerplate), plus one sharp revealing guiding question tailored to THIS brief, and one specific real world design precedent or object matched to THIS brief to look up.
+   - BANNED FLATTERY & AI BOILERPLATE (NEVER USE): "Excellent work", "Brilliant", "Amazing", "Outstanding", "Good attempt", "Nice effort", "Strong effort", "Well done", "Your sketch shows", "Needs improvement in", "Focus on", "Practice more", "feels somewhat generic", "feels generic", "lacking unique features", "lacks unique features", "lacks uniqueness", "delve", "testament", "tapestry", "blend of", "commendable", "it is imperative", "overall", "effective use of", "thoughtfully", "showcases", "demonstrates".
    - Cite at least 2 concrete, observable details from this submission across both fields (e.g., horizon drift, missing hand grip or human scale cue, flat elevation instead of 3/4 view, uniform line weight, unlabelled hinge or fold mechanism, or a specific gap in their written note).
 
 3. STRICT FORMAT & WORD TARGETS:
@@ -547,7 +548,7 @@ export async function evaluatePartBWithGemini(params: {
   const payload = {
     contents: [{ parts: contentParts }],
     generationConfig: {
-      temperature: 0.65,
+      temperature: 0.75,
       maxOutputTokens: 1024,
       responseMimeType: "application/json",
       responseSchema
@@ -756,7 +757,7 @@ Return a strictly valid JSON object with EXACTLY these keys:
           { role: "user", content: userContent }
         ],
         response_format: { type: "json_object" },
-        temperature: 0.65,
+        temperature: 0.75,
         max_tokens: 1024
       })
     },
