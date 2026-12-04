@@ -2418,7 +2418,7 @@ export default function PortalDashboard() {
               <Sparkles className="w-4 h-4 text-primary" />
               <span className="flex-1 text-left">
                 Final 15 Plan
-                <span className="block text-[10px] font-normal text-foreground/50 leading-tight">15-Day AI Study Plan</span>
+                <span className="block text-[10px] font-normal text-foreground/50 leading-tight">15-Day Study Plan</span>
               </span>
             </button>
           </div>

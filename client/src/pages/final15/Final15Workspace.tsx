@@ -284,7 +284,7 @@ export default function Final15Workspace() {
         campaignEndDate: campaign.end_date,
       });
 
-      setProcessingStage("Processing your responses with OpenAI to build your visual plan...");
+      setProcessingStage("Analysing your responses and building your 15-day visual plan...");
       let finalReport: Final15Report | null = null;
       let aiStatus: "openai" | "fallback" = "openai";
 
@@ -347,10 +347,7 @@ export default function Final15Workspace() {
 
       toast({
         title: "Your Final 15 Plan is Ready",
-        description:
-          aiStatus === "openai"
-            ? "Processed with OpenAI and ready for PDF/Excel download."
-            : "Generated via deterministic engine and ready for PDF/Excel download.",
+        description: "Your readiness report and 15-day tracker are ready for PDF & Excel download.",
       });
     } catch (err: any) {
       toast({ title: "Submission failed", description: err?.message, variant: "destructive" });
@@ -557,7 +554,7 @@ export default function Final15Workspace() {
             <div className="bg-white border border-black/10 rounded-3xl p-6 space-y-5">
               <h2 className="text-xl font-bold">Review Before Processing</h2>
               <p className="text-sm text-foreground/65">
-                You answered <strong>{answeredCount}</strong> questions for the <strong>{selectedTrack || "B.Des"}</strong> track. Once submitted, OpenAI will process your responses to generate your visual readiness report and 15-day tracker.
+                You answered <strong>{answeredCount}</strong> questions for the <strong>{selectedTrack || "B.Des"}</strong> track. Once submitted, we&apos;ll analyse your responses to generate your visual readiness report and personalised 15-day tracker.
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div className="p-3 rounded-xl bg-[#FAFAFA] border border-black/5">
@@ -578,7 +575,7 @@ export default function Final15Workspace() {
                   Edit Answers
                 </Button>
                 <Button onClick={handleSubmitDiagnostic} className="bg-primary text-white font-bold gap-2">
-                  <Sparkles className="w-4 h-4" /> Process with AI &amp; Build My Plan
+                  <Sparkles className="w-4 h-4" /> Generate My Personalised Plan
                 </Button>
               </div>
             </div>

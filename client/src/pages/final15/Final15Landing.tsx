@@ -195,7 +195,7 @@ export default function Final15Landing() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               {[
                 { step: "01 · Assess", icon: Compass, title: "39-Question Adaptive Diagnostic", desc: "Covers skills, thinking patterns, exam execution, and optional personal constraints without penalty." },
-                { step: "02 · Understand", icon: BarChart3, title: "Verified Visual Breakdown", desc: "Deterministic 8-skill scoring paired with OpenAI-structured insights separating skill gaps from timing habits." },
+                { step: "02 · Understand", icon: BarChart3, title: "Verified Visual Breakdown", desc: "8-skill readiness scoring paired with structured insights separating skill gaps from timing habits." },
                 { step: "03 · Improve", icon: Calendar, title: "Persistent 15-Day Tracker", desc: "Dated daily tasks, backup blocks for tough days, Days 5/10/13 check-ins, and PDF/XLSX downloads." },
               ].map((c) => (
                 <div key={c.step} className="bg-[#FAFAFA] border border-black/10 rounded-2xl p-5 space-y-2.5">
