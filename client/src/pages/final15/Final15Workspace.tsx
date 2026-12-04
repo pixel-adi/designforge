@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
@@ -14,15 +14,9 @@ import {
   PlannedDay,
 } from "@/final15/engine";
 import { FINAL15_QUESTIONS, FINAL15_SKILLS, SkillKey } from "@/final15/spec";
-import {
-  PolarAngleAxis,
-  PolarGrid,
-  PolarRadiusAxis,
-  Radar,
-  RadarChart,
-  ResponsiveContainer,
-} from "recharts";
 import logoImg from "@assets/DF_BLACK_RED_1773094379878.png";
+
+const Final15RadarChart = lazy(() => import("./Final15RadarChart"));
 import {
   ArrowLeft,
   ArrowRight,
@@ -108,14 +102,98 @@ export default function Final15Workspace() {
 
   useEffect(() => {
     let active = true;
+
+    const bootGuestSynchronously = () => {
+      const activeCamp = {
+        id: "guest-nid-dec-2026",
+        slug: "nid-dec-2026",
+        title: "Designforge Final 15 — NID DAT Prelims",
+        start_date: "2026-12-05",
+        end_date: "2026-12-19",
+      };
+      setIsGuestMode(true);
+      setCampaign(activeCamp);
+
+      const savedGuestAttemptRaw = localStorage.getItem("df_final15_guest_attempt_v1");
+      const savedGuestDaysRaw = localStorage.getItem("df_final15_guest_tracker_v1");
+      if (savedGuestAttemptRaw) {
+        const parsedAttempt = JSON.parse(savedGuestAttemptRaw);
+        const guestName = String(parsedAttempt?.answers?.A00 || "Candidate").trim().split(/\s+/)[0];
+        setStudentName(guestName);
+        setAttempt(parsedAttempt);
+        const rebuilt = evaluateFinal15(parsedAttempt.answers || {}, {
+          displayName: guestName,
+          campaignStartDate: activeCamp.start_date,
+          campaignEndDate: activeCamp.end_date,
+        });
+        setAnalysis(rebuilt);
+        setReport(parsedAttempt.ai_report || buildFallbackReport(rebuilt));
+        if (savedGuestDaysRaw) {
+          const days = JSON.parse(savedGuestDaysRaw);
+          setTrackerDays(days);
+          const firstIncomplete = days.find((d: any) => !d.is_completed);
+          if (firstIncomplete) setSelectedDayNum(firstIncomplete.day_number);
+        }
+        setLoading(false);
+        return;
+      }
+
+      const draftRaw = localStorage.getItem("df_final15_guest_draft_v1");
+      if (draftRaw) {
+        const draft = JSON.parse(draftRaw);
+        setAnswers(draft.answers || {});
+        setStepIdx(draft.current_step || 0);
+        setHasDraftToResume(true);
+      } else {
+        setAnswers({});
+        setShowQuestionnaire(true);
+      }
+      setLoading(false);
+    };
+
     const init = async () => {
-      setLoading(true);
+      // 1. Instant 0ms Guest Mode boot when arriving with ?guest=1 and no auth token
+      const params = new URLSearchParams(window.location.search);
+      const hasAuthToken = Object.keys(localStorage).some((k) => k.startsWith("sb-") && k.endsWith("-auth-token"));
+      if (params.get("guest") === "1" && !hasAuthToken) {
+        bootGuestSynchronously();
+        return;
+      }
+
+      // 2. Instant Stale-While-Revalidate Portal Cache hydration (0ms frame-1 render)
+      let hydratedFromCache = false;
+      try {
+        const cachedRaw = localStorage.getItem("df_final15_portal_cache_v1");
+        if (cachedRaw && hasAuthToken) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached?.attempt && cached?.campaign && cached?.report) {
+            const rebuiltCached = evaluateFinal15(cached.attempt.answers || {}, {
+              displayName: cached.studentName || "Candidate",
+              mockEvidence: cached.attempt.mock_evidence,
+              campaignStartDate: cached.campaign.start_date,
+              campaignEndDate: cached.campaign.end_date,
+            });
+            setCampaign(cached.campaign);
+            setAttempt(cached.attempt);
+            setAnalysis(rebuiltCached);
+            setStudentName(rebuiltCached.personal.displayName);
+            setReport(cached.report);
+            setTrackerDays(cached.trackerDays || []);
+            setIsFocusBatch(Boolean(cached.isFocusBatch));
+            setLoading(false);
+            hydratedFromCache = true;
+          }
+        }
+      } catch {
+        // ignore stale cache errors
+      }
+
+      if (!hydratedFromCache) setLoading(true);
       try {
         const {
           data: { session },
         } = await supabase.auth.getSession();
         if (!session?.user) {
-          const params = new URLSearchParams(window.location.search);
           const hasGuestIntent =
             params.get("guest") === "1" ||
             localStorage.getItem("df_final15_guest_mode") === "1" ||
@@ -127,59 +205,14 @@ export default function Final15Workspace() {
             return;
           }
           if (!active) return;
-          setIsGuestMode(true);
-
-          const activeCamp = {
-            id: "guest-nid-dec-2026",
-            slug: "nid-dec-2026",
-            title: "Designforge Final 15 — NID DAT Prelims",
-            start_date: "2026-12-05",
-            end_date: "2026-12-19",
-          };
-          setCampaign(activeCamp);
-
-          const savedGuestAttemptRaw = localStorage.getItem("df_final15_guest_attempt_v1");
-          const savedGuestDaysRaw = localStorage.getItem("df_final15_guest_tracker_v1");
-          if (savedGuestAttemptRaw && active) {
-            const parsedAttempt = JSON.parse(savedGuestAttemptRaw);
-            const guestName = String(parsedAttempt?.answers?.A00 || "Candidate").trim().split(/\s+/)[0];
-            setStudentName(guestName);
-            setAttempt(parsedAttempt);
-            const rebuilt = evaluateFinal15(parsedAttempt.answers || {}, {
-              displayName: guestName,
-              campaignStartDate: activeCamp.start_date,
-              campaignEndDate: activeCamp.end_date,
-            });
-            setAnalysis(rebuilt);
-            setReport(parsedAttempt.ai_report || buildFallbackReport(rebuilt));
-            if (savedGuestDaysRaw) {
-              const days = JSON.parse(savedGuestDaysRaw);
-              setTrackerDays(days);
-              const firstIncomplete = days.find((d: any) => !d.is_completed);
-              if (firstIncomplete) setSelectedDayNum(firstIncomplete.day_number);
-            }
-            setLoading(false);
-            return;
-          }
-
-          const draftRaw = localStorage.getItem("df_final15_guest_draft_v1");
-          if (draftRaw && active) {
-            const draft = JSON.parse(draftRaw);
-            setAnswers(draft.answers || {});
-            setStepIdx(draft.current_step || 0);
-            setHasDraftToResume(true);
-          } else {
-            setAnswers({});
-            setShowQuestionnaire(true);
-          }
-          setLoading(false);
+          bootGuestSynchronously();
           return;
         }
         const uid = session.user.id;
         if (!active) return;
         setUserId(uid);
 
-        // Parallelize initial candidate + active campaign lookup to avoid sequential waterfall
+        // Parallelize candidate + active campaign lookup
         const [{ data: cand }, { data: camp }] = await Promise.all([
           supabase
             .from("exam_candidates")
@@ -197,7 +230,8 @@ export default function Final15Workspace() {
 
         let resolvedFirst = "Candidate";
         if (cand?.id) setCandidateId(cand.id);
-        setIsFocusBatch(cand?.access_level === "focus_batch");
+        const focusFlag = cand?.access_level === "focus_batch";
+        setIsFocusBatch(focusFlag);
         if (cand?.name) resolvedFirst = cand.name.split(" ")[0];
         else if (session.user.user_metadata?.full_name) {
           resolvedFirst = String(session.user.user_metadata.full_name).split(" ")[0];
@@ -210,38 +244,50 @@ export default function Final15Workspace() {
         }
         setCampaign(camp);
 
-        let resolvedMockEvidence: MockEvidenceSummary | null = null;
-        if (cand?.id) {
-          const { data: mockAttempts } = await supabase
-            .from("exam_attempts")
-            .select("part_a_score, total_score, status")
-            .eq("candidate_id", cand.id)
-            .eq("status", "completed")
-            .limit(10);
+        // Parallelize mockAttempts, existingAttempt, and trackerDays in ONE round-trip
+        const [mockAttemptsRes, existingAttemptRes, daysRes] = await Promise.all([
+          cand?.id
+            ? supabase
+                .from("exam_attempts")
+                .select("part_a_score, total_score, status")
+                .eq("candidate_id", cand.id)
+                .eq("status", "completed")
+                .limit(10)
+            : Promise.resolve({ data: null }),
+          supabase
+            .from("final15_attempts")
+            .select("*")
+            .eq("user_id", uid)
+            .eq("campaign_id", camp.id)
+            .maybeSingle(),
+          supabase
+            .from("final15_tracker_days")
+            .select("*")
+            .eq("user_id", uid)
+            .eq("campaign_id", camp.id)
+            .order("day_number", { ascending: true }),
+        ]);
 
-          if (mockAttempts && mockAttempts.length > 0) {
-            const validScores = mockAttempts
-              .map((m: any) => Number(m.part_a_score))
-              .filter((n: number) => !isNaN(n) && n > 0);
-            resolvedMockEvidence = {
-              totalMockAttempts: mockAttempts.length,
-              avgPartAPercent:
-                validScores.length > 0
-                  ? Math.min(100, Math.round(validScores.reduce((a: number, b: number) => a + b, 0) / validScores.length))
-                  : null,
-              avgPartBPercent: null,
-              partBCount: 0,
-            };
-            setMockEvidence(resolvedMockEvidence);
-          }
+        let resolvedMockEvidence: MockEvidenceSummary | null = null;
+        const mockAttempts = mockAttemptsRes.data;
+        if (mockAttempts && mockAttempts.length > 0) {
+          const validScores = mockAttempts
+            .map((m: any) => Number(m.part_a_score))
+            .filter((n: number) => !isNaN(n) && n > 0);
+          resolvedMockEvidence = {
+            totalMockAttempts: mockAttempts.length,
+            avgPartAPercent:
+              validScores.length > 0
+                ? Math.min(100, Math.round(validScores.reduce((a: number, b: number) => a + b, 0) / validScores.length))
+                : null,
+            avgPartBPercent: null,
+            partBCount: 0,
+          };
+          setMockEvidence(resolvedMockEvidence);
         }
 
-        const { data: existingAttempt } = await supabase
-          .from("final15_attempts")
-          .select("*")
-          .eq("user_id", uid)
-          .eq("campaign_id", camp.id)
-          .maybeSingle();
+        const existingAttempt = existingAttemptRes.data;
+        const days = daysRes.data;
 
         if (existingAttempt && active) {
           setAttempt(existingAttempt);
@@ -260,17 +306,27 @@ export default function Final15Workspace() {
           }
           setReport(storedReport);
 
-          const { data: days } = await supabase
-            .from("final15_tracker_days")
-            .select("*")
-            .eq("user_id", uid)
-            .eq("campaign_id", camp.id)
-            .order("day_number", { ascending: true });
-
           if (days && days.length > 0) {
             setTrackerDays(days as TrackerRow[]);
             const firstIncomplete = days.find((d: any) => !d.is_completed);
-            if (firstIncomplete) setSelectedDayNum(firstIncomplete.day_number);
+            if (firstIncomplete && !hydratedFromCache) setSelectedDayNum(firstIncomplete.day_number);
+          }
+          try {
+            localStorage.setItem(
+              "df_final15_portal_cache_v1",
+              JSON.stringify({
+                userId: uid,
+                campaign: camp,
+                attempt: existingAttempt,
+                report: storedReport,
+                trackerDays: days || [],
+                studentName: rebuilt.personal.displayName,
+                isFocusBatch: focusFlag,
+                cachedAt: Date.now(),
+              })
+            );
+          } catch {
+            // ignore cache write errors
           }
           setLoading(false);
           return;
@@ -1494,14 +1550,9 @@ export default function Final15Workspace() {
               <div className="lg:col-span-6 bg-white border border-black/10 rounded-2xl p-5">
                 <h2 className="font-bold text-sm mb-2">8-Skill Readiness Map</h2>
                 <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <RadarChart data={radarData}>
-                      <PolarGrid stroke="#e5e7eb" />
-                      <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: "#525252" }} />
-                      <PolarRadiusAxis domain={[0, 90]} tick={false} axisLine={false} />
-                      <Radar dataKey="score" stroke="#ef4444" fill="#ef4444" fillOpacity={0.22} strokeWidth={2} />
-                    </RadarChart>
-                  </ResponsiveContainer>
+                  <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-foreground/40">Loading chart...</div>}>
+                    <Final15RadarChart data={radarData} />
+                  </Suspense>
                 </div>
               </div>
 
