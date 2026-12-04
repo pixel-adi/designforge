@@ -53,7 +53,7 @@ export function Final15PromoModal({ open, onOpenChange }: Final15PromoModalProps
             Final 15: A plan that&apos;s actually yours.
           </h2>
           <p className="text-sm text-foreground/70 leading-relaxed">
-            Take the full 12-minute diagnostic free—no login needed to start. Sign in on the Student Portal afterward to view your 15-day 4-step tracker, report &amp; PDFs.
+            Take the full 12-minute check free—no signup needed upfront. Unlock your 15-day tracker &amp; full report on the Student Portal afterward.
           </p>
         </div>
 

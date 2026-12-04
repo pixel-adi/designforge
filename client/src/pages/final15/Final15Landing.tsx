@@ -3,7 +3,6 @@ import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabaseClient";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
-import { Final15GuestModal } from "@/components/final15-guest-modal";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import {
@@ -45,7 +44,6 @@ const FAQS = [
 export default function Final15Landing() {
   const [, setLocation] = useLocation();
   const [isSignedIn, setIsSignedIn] = useState(false);
-  const [guestModalOpen, setGuestModalOpen] = useState(false);
 
   useEffect(() => {
     document.title = "Designforge Final 15 — 15 Days. A Plan That's Actually Yours.";
@@ -86,14 +84,14 @@ export default function Final15Landing() {
     if (isSignedIn) {
       setLocation("/student/final15");
     } else {
-      setGuestModalOpen(true);
+      localStorage.setItem("df_final15_guest_mode", "1");
+      setLocation("/student/final15?guest=1");
     }
   };
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans flex flex-col">
       <Navbar />
-      <Final15GuestModal open={guestModalOpen} onOpenChange={setGuestModalOpen} />
 
       <main className="flex-1">
         {/* 1. Hero + Sample Preview */}

@@ -23,18 +23,36 @@ export function Navbar() {
   const [isFinal15ModalOpen, setIsFinal15ModalOpen] = useState(false);
 
   // Auto-open Final 15 promo modal on first landing on main website (once per session)
+  // and silently prefetch Final 15 + Portal Login chunks when browser is idle
   useEffect(() => {
+    const idlePrefetch = () => {
+      void import("@/pages/final15/Final15Landing");
+      void import("@/pages/portal/login");
+    };
+    const idleId =
+      typeof (window as any).requestIdleCallback === "function"
+        ? (window as any).requestIdleCallback(idlePrefetch, { timeout: 2500 })
+        : window.setTimeout(idlePrefetch, 1500);
+
     if (location.startsWith("/final15") || location.startsWith("/portal") || location.startsWith("/admin")) {
-      return;
+      return () => {
+        if (typeof (window as any).cancelIdleCallback === "function") (window as any).cancelIdleCallback(idleId);
+        else clearTimeout(idleId);
+      };
     }
     const hasSeenF15 = sessionStorage.getItem("df_final15_modal_seen");
+    let timer: ReturnType<typeof setTimeout> | undefined;
     if (!hasSeenF15) {
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         setIsFinal15ModalOpen(true);
         sessionStorage.setItem("df_final15_modal_seen", "1");
       }, 2200);
-      return () => clearTimeout(timer);
     }
+    return () => {
+      if (timer) clearTimeout(timer);
+      if (typeof (window as any).cancelIdleCallback === "function") (window as any).cancelIdleCallback(idleId);
+      else clearTimeout(idleId);
+    };
   }, [location]);
 
   return (
@@ -64,7 +82,12 @@ export function Navbar() {
             <Link href="/mentorship" className={`text-xs xl:text-sm font-medium transition-colors tracking-wide whitespace-nowrap ${location === '/mentorship' ? 'text-primary' : 'text-foreground/70 hover:text-primary'}`}>Mentorship</Link>
             <Link href="/apprenticeship" className={`text-xs xl:text-sm font-medium transition-colors tracking-wide whitespace-nowrap ${location === '/apprenticeship' ? 'text-primary' : 'text-foreground/70 hover:text-primary'}`}>Apprenticeship</Link>
             <Link href="/focus-batch" className={`text-xs xl:text-sm font-medium transition-colors tracking-wide whitespace-nowrap ${location === '/focus-batch' ? 'text-primary' : 'text-foreground/70 hover:text-primary'}`}>Focus Batch</Link>
-            <Link href="/final15" className={`text-xs xl:text-sm font-semibold transition-colors tracking-wide whitespace-nowrap relative inline-flex items-center gap-1.5 ${location === '/final15' ? 'text-primary' : 'text-foreground/80 hover:text-primary'}`}>
+            <Link
+              href="/final15"
+              onMouseEnter={() => { void import("@/pages/final15/Final15Landing"); void import("@/pages/final15/Final15Workspace"); }}
+              onFocus={() => { void import("@/pages/final15/Final15Landing"); void import("@/pages/final15/Final15Workspace"); }}
+              className={`text-xs xl:text-sm font-semibold transition-colors tracking-wide whitespace-nowrap relative inline-flex items-center gap-1.5 ${location === '/final15' ? 'text-primary' : 'text-foreground/80 hover:text-primary'}`}
+            >
               Final 15
               <span className="text-[9px] font-extrabold uppercase bg-primary text-white px-1.5 py-0.5 rounded-full leading-none">
                 Free

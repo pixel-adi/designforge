@@ -115,26 +115,21 @@ export default function Final15Workspace() {
           data: { session },
         } = await supabase.auth.getSession();
         if (!session?.user) {
-          const guestRaw = localStorage.getItem("df_final15_guest_profile_v1");
-          if (!guestRaw) {
+          const params = new URLSearchParams(window.location.search);
+          const hasGuestIntent =
+            params.get("guest") === "1" ||
+            localStorage.getItem("df_final15_guest_mode") === "1" ||
+            Boolean(localStorage.getItem("df_final15_guest_attempt_v1")) ||
+            Boolean(localStorage.getItem("df_final15_guest_draft_v1"));
+
+          if (!hasGuestIntent) {
             setLocation("/final15");
             return;
           }
-          const guest = JSON.parse(guestRaw);
-          const guestFirst = String(guest?.name || "Candidate").trim().split(/\s+/)[0];
           if (!active) return;
           setIsGuestMode(true);
-          setStudentName(guestFirst);
 
-          const { data: camp } = await supabase
-            .from("final15_campaigns")
-            .select("*")
-            .eq("is_active", true)
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          const activeCamp = camp || {
+          const activeCamp = {
             id: "guest-nid-dec-2026",
             slug: "nid-dec-2026",
             title: "Designforge Final 15 — NID DAT Prelims",
@@ -147,9 +142,11 @@ export default function Final15Workspace() {
           const savedGuestDaysRaw = localStorage.getItem("df_final15_guest_tracker_v1");
           if (savedGuestAttemptRaw && active) {
             const parsedAttempt = JSON.parse(savedGuestAttemptRaw);
+            const guestName = String(parsedAttempt?.answers?.A00 || "Candidate").trim().split(/\s+/)[0];
+            setStudentName(guestName);
             setAttempt(parsedAttempt);
             const rebuilt = evaluateFinal15(parsedAttempt.answers || {}, {
-              displayName: guestFirst,
+              displayName: guestName,
               campaignStartDate: activeCamp.start_date,
               campaignEndDate: activeCamp.end_date,
             });
@@ -172,11 +169,7 @@ export default function Final15Workspace() {
             setStepIdx(draft.current_step || 0);
             setHasDraftToResume(true);
           } else {
-            setAnswers({
-              A00: guestFirst,
-              A01: guest?.track === "M.Des" ? "M.Des" : "B.Des",
-              A01b: guest?.stream || "Open / Exploring multiple",
-            });
+            setAnswers({});
             setShowQuestionnaire(true);
           }
           setLoading(false);
@@ -186,13 +179,23 @@ export default function Final15Workspace() {
         if (!active) return;
         setUserId(uid);
 
-        let resolvedFirst = "Candidate";
-        const { data: cand } = await supabase
-          .from("exam_candidates")
-          .select("id, name, access_level")
-          .eq("auth_user_id", uid)
-          .maybeSingle();
+        // Parallelize initial candidate + active campaign lookup to avoid sequential waterfall
+        const [{ data: cand }, { data: camp }] = await Promise.all([
+          supabase
+            .from("exam_candidates")
+            .select("id, name, access_level")
+            .eq("auth_user_id", uid)
+            .maybeSingle(),
+          supabase
+            .from("final15_campaigns")
+            .select("*")
+            .eq("is_active", true)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
 
+        let resolvedFirst = "Candidate";
         if (cand?.id) setCandidateId(cand.id);
         setIsFocusBatch(cand?.access_level === "focus_batch");
         if (cand?.name) resolvedFirst = cand.name.split(" ")[0];
@@ -200,6 +203,12 @@ export default function Final15Workspace() {
           resolvedFirst = String(session.user.user_metadata.full_name).split(" ")[0];
         }
         setStudentName(resolvedFirst);
+
+        if (!camp || !active) {
+          setLoading(false);
+          return;
+        }
+        setCampaign(camp);
 
         let resolvedMockEvidence: MockEvidenceSummary | null = null;
         if (cand?.id) {
@@ -226,20 +235,6 @@ export default function Final15Workspace() {
             setMockEvidence(resolvedMockEvidence);
           }
         }
-
-        const { data: camp } = await supabase
-          .from("final15_campaigns")
-          .select("*")
-          .eq("is_active", true)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (!camp || !active) {
-          setLoading(false);
-          return;
-        }
-        setCampaign(camp);
 
         const { data: existingAttempt } = await supabase
           .from("final15_attempts")
@@ -322,6 +317,7 @@ export default function Final15Workspace() {
               });
 
               if (!migErr) {
+                localStorage.removeItem("df_final15_guest_mode");
                 localStorage.removeItem("df_final15_guest_attempt_v1");
                 localStorage.removeItem("df_final15_guest_tracker_v1");
                 localStorage.removeItem("df_final15_guest_draft_v1");
@@ -472,20 +468,29 @@ export default function Final15Workspace() {
 
       setProcessingStage(`Personalising your ${computed.stream} readiness brief & 15-day plan...`);
       let finalReport: Final15Report | null = null;
-      let aiStatus: "openai" | "fallback" = "openai";
+      let aiStatus: "openai" | "fallback" = "fallback";
 
-      try {
-        const { data: aiRes, error: aiErr } = await supabase.functions.invoke("final15-analyze", {
-          body: { findings: computed },
-        });
-        if (aiErr || !aiRes?.report) {
-          throw new Error(aiErr?.message || aiRes?.error || "Fallback triggered");
-        }
-        finalReport = aiRes.report as Final15Report;
-        aiStatus = "openai";
-      } catch {
+      if (isGuestMode) {
+        // Instant zero-latency report for guest teaser screen
         finalReport = buildFallbackReport(computed);
-        aiStatus = "fallback";
+      } else {
+        try {
+          const timeoutPromise = new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("AI analysis timeout")), 3500)
+          );
+          const { data: aiRes, error: aiErr } = await Promise.race([
+            supabase.functions.invoke("final15-analyze", { body: { findings: computed } }),
+            timeoutPromise,
+          ]);
+          if (aiErr || !aiRes?.report) {
+            throw new Error(aiErr?.message || aiRes?.error || "Fallback triggered");
+          }
+          finalReport = aiRes.report as Final15Report;
+          aiStatus = "openai";
+        } catch {
+          finalReport = buildFallbackReport(computed);
+          aiStatus = "fallback";
+        }
       }
 
       // Merge per-day personalized focus notes if present
@@ -1089,8 +1094,9 @@ export default function Final15Workspace() {
 
   if (!analysis || !report) return null;
 
-  // Guest Post-Assessment Gate: do NOT show the report, tracker, or downloads directly to non-signed-up users
+  // Guest Post-Assessment Teaser + Portal Gate: show 2 main insights, lock the rest until portal sign-up
   if (isGuestMode) {
+    const topPriority = analysis.priorities[0];
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col">
         <header className="bg-white border-b border-black/10">
@@ -1107,53 +1113,84 @@ export default function Final15Workspace() {
           </div>
         </header>
 
-        <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-          <div className="w-full max-w-2xl bg-white border border-black/10 rounded-3xl p-6 sm:p-9 shadow-sm space-y-6">
-            <div className="space-y-2 text-center">
+        <main className="flex-1 py-8 px-4 sm:px-6">
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div className="text-center space-y-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Assessment Complete · {analysis.track} ({analysis.stream})
               </span>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-                {analysis.personal.displayName}, your Final 15 Plan &amp; 15-Day Tracker are ready!
+                Here&apos;s your first look, {analysis.personal.displayName}
               </h1>
-              <p className="text-sm text-foreground/70 max-w-lg mx-auto leading-relaxed">
-                Sign up or sign in to the Designforge Student Portal with Google to unlock your full report, personalised 15-day tracker, and downloadable PDFs.
+              <p className="text-sm text-foreground/70 max-w-xl mx-auto">
+                We&apos;ve unlocked your top 2 insights below. Sign up or sign in to the Student Portal to unlock your full 15-day tracker, 8-skill map &amp; PDFs.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {[
-                { title: "Your Design Personality", sub: "Personal superpower, watch-out & 15-day edge" },
-                { title: "8-Skill Readiness Map", sub: "What's working vs. your top 2 score bottlenecks" },
-                { title: "15-Day 4-Step Studio Tracker", sub: "Daily Warm-Up, Main Brief, Support Audit & Wrap-Up" },
-                { title: "PDF & Excel Downloads + Portal", sub: "Readiness PDF, Exam Tracker 2027 & Question Bank" },
-              ].map((item) => (
-                <div
-                  key={item.title}
-                  className="flex items-start gap-3 p-3.5 rounded-2xl bg-background border border-black/10"
-                >
-                  <div className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
-                    <Lock className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <p className="font-bold text-foreground">{item.title}</p>
-                    <p className="text-foreground/60 mt-0.5">{item.sub}</p>
-                  </div>
+            {/* UNLOCKED TEASER 1: Design Personality */}
+            <div className="bg-gradient-to-br from-[#262626] via-[#2f2b2b] to-[#3f2323] text-white rounded-3xl p-6 shadow-sm space-y-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider bg-white/10 text-amber-300 px-3 py-1 rounded-full">
+                <UserCheck className="w-3.5 h-3.5" /> Insight #1 · Your Design Personality
+              </span>
+              <h2 className="text-2xl font-extrabold">{report.personality.archetype_title}</h2>
+              <p className="text-sm text-white/85 leading-relaxed">{report.personality.personal_note}</p>
+              <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10 text-xs">
+                <span className="font-bold uppercase tracking-wider text-emerald-300 block mb-1">Your Superpower</span>
+                <p className="text-white/90">{report.personality.superpower}</p>
+              </div>
+            </div>
+
+            {/* UNLOCKED TEASER 2: #1 Priority Bottleneck */}
+            {topPriority && (
+              <div className="bg-white border border-black/10 rounded-2xl p-5 shadow-xs space-y-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                  <Target className="w-3.5 h-3.5" /> Insight #2 · Your #1 Priority to Fix First
+                </span>
+                <h3 className="text-lg font-extrabold text-foreground">{topPriority.skillName}</h3>
+                <p className="text-sm text-foreground/75">{topPriority.reason}</p>
+              </div>
+            )}
+
+            {/* LOCKED REST OF REPORT + TRACKER */}
+            <div className="bg-white border border-black/10 rounded-3xl p-6 shadow-sm space-y-5">
+              <div className="flex items-center justify-between flex-wrap gap-2 border-b border-black/5 pb-3">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-primary">Locked Until Portal Sign-Up</span>
+                  <h3 className="text-lg font-bold text-foreground">Unlock the rest of your Final 15 plan</h3>
                 </div>
-              ))}
-            </div>
+                <span className="text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-full">
+                  No retake needed
+                </span>
+              </div>
 
-            <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 text-xs text-amber-950 text-center">
-              <strong>No retake needed:</strong> Your 39 diagnostic answers are safely saved in this browser and will sync automatically the moment you sign in.
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {[
+                  { title: "15-Day 4-Step Studio Tracker", sub: "Warm-Up, Main Brief, Support Audit & Wrap-Up for all 15 days" },
+                  { title: "Full 8-Skill Readiness Map", sub: "Detailed scores, #2 priority & exam-hall playbook" },
+                  { title: "Action Drills & Question Bank", sub: "Targeted exercises linked to stream-filtered prompts" },
+                  { title: "PDF & Excel Downloads + Portal", sub: "Readiness PDF, Exam Tracker 2027 & Mock Tests" },
+                ].map((item) => (
+                  <div
+                    key={item.title}
+                    className="flex items-start gap-3 p-3.5 rounded-2xl bg-background border border-black/10 opacity-90"
+                  >
+                    <div className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                      <Lock className="w-3.5 h-3.5" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-foreground">{item.title}</p>
+                      <p className="text-foreground/60 mt-0.5">{item.sub}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
               <Button
                 size="lg"
                 onClick={() => setLocation("/portal/login?next=/student/final15")}
-                className="flex-1 h-12 rounded-full bg-primary hover:bg-primary/90 text-white font-bold gap-2 shadow-[0_4px_14px_0_rgb(255,107,107,0.35)]"
+                className="w-full h-12 rounded-full bg-primary hover:bg-primary/90 text-white font-bold gap-2 shadow-[0_4px_14px_0_rgb(255,107,107,0.35)]"
               >
-                Sign Up / Sign In to View My Report <ArrowRight className="w-4 h-4" />
+                Sign Up / Sign In to Unlock Tracker &amp; Full Report <ArrowRight className="w-4 h-4" />
               </Button>
             </div>
           </div>
