@@ -19,6 +19,51 @@ function formatDateLabel(d: Date): string {
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
+/**
+ * Stamps a subtle diagonal watermark and privacy/redistribution disclaimer footer on every PDF page.
+ */
+function applyPdfWatermarkAndFooter(doc: jsPDF, studentName: string) {
+  const totalPages = doc.getNumberOfPages();
+  const safeName = (studentName || "Candidate").trim();
+  const watermarkText = `DESIGNFORGE · PERSONAL COPY (${safeName.toUpperCase()}) · DO NOT REDISTRIBUTE`;
+  const footerLine1 = `Confidential & personalised for ${safeName}. Strictly for personal exam preparation; redistribution, resale, or public sharing is prohibited.`;
+  const footerLine2 = `© Designforge · Independent preparation platform (not affiliated with NID).`;
+
+  doc.setProperties({
+    title: `Designforge Final 15 — ${safeName}`,
+    subject: "Confidential Personalised 15-Day NID Preparation Plan",
+    author: "Designforge",
+    creator: "Designforge Final 15",
+  });
+
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+
+    // Diagonal translucent watermark
+    doc.saveGraphicsState();
+    const gState = (doc as any).GState ? new (doc as any).GState({ opacity: 0.08 }) : null;
+    if (gState) doc.setGState(gState);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(18);
+    doc.setTextColor(120, 120, 120);
+    doc.text(watermarkText, pw / 2, ph / 2 + 12, { angle: 34, align: "center" });
+    doc.restoreGraphicsState();
+
+    // Bottom privacy & redistribution footer
+    doc.setDrawColor(225, 227, 232);
+    doc.line(12, ph - 14, pw - 12, ph - 14);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.8);
+    doc.setTextColor(115, 115, 115);
+    doc.text(footerLine1, 12, ph - 9.5);
+    doc.text(footerLine2, 12, ph - 5.8);
+    doc.setFont("helvetica", "bold");
+    doc.text(`Page ${p} of ${totalPages}`, pw - 12, ph - 7.5, { align: "right" });
+  }
+}
+
 export function exportFinal15ReportPdf(params: {
   studentName: string;
   analysis: DeterministicAnalysis;
@@ -211,9 +256,10 @@ export function exportFinal15ReportPdf(params: {
     ],
     styles: { fontSize: 8, cellPadding: 2.5 },
     headStyles: { fillColor: [245, 158, 11], textColor: 255, fontStyle: "bold" },
-    margin: { left: 14, right: 14 },
+    margin: { left: 14, right: 14, bottom: 20 },
   });
 
+  applyPdfWatermarkAndFooter(doc, studentName || analysis.personal.displayName);
   doc.save(`Designforge-Final15-Readiness-${analysis.track}.pdf`);
 }
 
@@ -263,9 +309,10 @@ export function exportFinal15TrackerPdf(params: {
       4: { cellWidth: 16 },
       5: { cellWidth: 52 },
     },
-    margin: { left: 10, right: 10 },
+    margin: { left: 10, right: 10, bottom: 20 },
   });
 
+  applyPdfWatermarkAndFooter(doc, studentName);
   doc.save(`Designforge-Final15-Tracker-${track}.pdf`);
 }
 
@@ -315,6 +362,7 @@ export function exportFinal15TrackerXlsx(params: {
     { Field: "Weekend Budget (min)", Value: analysis.personal.weekendMinutes },
     { Field: "Backup Block (min)", Value: analysis.personal.backupMinutes },
     { Field: "If-Then Obstacle Plan", Value: analysis.personal.ifThenPlan },
+    { Field: "Privacy & Redistribution", Value: "Confidential & personalised for personal use only. Redistribution or resale is prohibited." },
   ];
 
   const wsSummary = XLSX.utils.json_to_sheet(summaryRows);

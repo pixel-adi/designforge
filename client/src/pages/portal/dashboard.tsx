@@ -48,6 +48,22 @@ const CustomScatterTooltip = ({ active, payload }: any) => {
 export default function PortalDashboard() {
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
+  const [showFinal15Guide, setShowFinal15Guide] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return !localStorage.getItem('df_f15_guide_dismissed_v1');
+  });
+  const dismissFinal15Guide = () => {
+    setShowFinal15Guide(false);
+    safeLocalSet('df_f15_guide_dismissed_v1', '1');
+  };
+
+  useEffect(() => {
+    const savedNext = sessionStorage.getItem('df_portal_login_next');
+    if (savedNext && savedNext.startsWith('/')) {
+      sessionStorage.removeItem('df_portal_login_next');
+      setLocation(savedNext);
+    }
+  }, [setLocation]);
   const [loading, setLoading] = useState(() => {
     if (typeof window !== 'undefined') {
       for (const k of Object.keys(localStorage)) {
@@ -2411,16 +2427,36 @@ export default function PortalDashboard() {
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
               </span>
             </button>
-            <button
-              onClick={() => setLocation('/student/final15')}
-              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors text-foreground/70 hover:bg-black/5 hover:text-foreground"
-            >
-              <Sparkles className="w-4 h-4 text-primary" />
-              <span className="flex-1 text-left">
-                Final 15 Plan
-                <span className="block text-[10px] font-normal text-foreground/50 leading-tight">15-Day Study Plan</span>
-              </span>
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => { dismissFinal15Guide(); setLocation('/student/final15'); }}
+                title="New: Take a 12-min diagnostic to get your Design Personality & personalised 15-day study plan"
+                className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors text-foreground/80 bg-primary/5 hover:bg-primary/10 hover:text-primary border border-primary/15"
+              >
+                <Sparkles className="w-4 h-4 text-primary shrink-0" />
+                <span className="flex-1 text-left">
+                  <span className="flex items-center gap-1.5">
+                    Final 15 Plan
+                    <span className="text-[9px] font-extrabold uppercase bg-primary text-white px-1.5 py-0.2 rounded-full">New</span>
+                  </span>
+                  <span className="block text-[10px] font-normal text-foreground/50 leading-tight">15-Day Study Plan</span>
+                </span>
+              </button>
+              {showFinal15Guide && (
+                <div className="mt-2 p-2.5 rounded-xl bg-[#262626] text-white text-[11px] shadow-lg relative">
+                  <p className="font-bold text-amber-300 mb-0.5">New: Your Final 15 Plan</p>
+                  <p className="text-white/80 leading-snug">Take a quick 12-min check to unlock your Design Personality &amp; 15-day tracker.</p>
+                  <div className="flex items-center justify-between mt-2">
+                    <button type="button" onClick={() => { dismissFinal15Guide(); setLocation('/student/final15'); }} className="text-[10px] font-bold text-primary hover:underline">
+                      Open Now →
+                    </button>
+                    <button type="button" onClick={dismissFinal15Guide} className="text-[10px] text-white/60 hover:text-white">
+                      Got it
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <p className="px-4 text-xs font-semibold uppercase tracking-wider text-foreground/40 mb-2 mt-6">Resources</p>
@@ -2520,6 +2556,30 @@ export default function PortalDashboard() {
 
               {candidate && (
                 <section>
+                  {showFinal15Guide && (
+                    <div className="mb-4 rounded-2xl border border-amber-300/70 bg-gradient-to-r from-amber-50 via-orange-50/70 to-white p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider bg-primary text-white px-2.5 py-0.5 rounded-full">
+                          <Sparkles className="w-3 h-3" /> New · Final 15
+                        </span>
+                        <h3 className="text-sm sm:text-base font-bold text-[#262626]">
+                          15 days. A plan that&apos;s actually yours.
+                        </h3>
+                        <p className="text-xs text-foreground/70">
+                          Discover your Design Personality, top 2 priorities for your target stream, and a personalised 15-day tracker with PDF &amp; Excel exports.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button size="sm" onClick={() => { dismissFinal15Guide(); setLocation('/student/final15'); }} className="bg-primary text-white font-bold text-xs">
+                          Open Final 15
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={dismissFinal15Guide} className="text-xs text-foreground/60">
+                          Dismiss
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* 92-Day NID Prep Tracker Launch Banner with Live Countdown */}
                   <div className="mb-6 rounded-2xl border border-primary/20 bg-gradient-to-br from-[#1C1C1E] via-[#2A1B19] to-[#1F1413] p-5 sm:p-6 text-white shadow-md relative overflow-hidden flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
                     <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-primary/25 blur-3xl" />

@@ -52,6 +52,7 @@ export default defineConfig({
           'vendor-lucide': ['lucide-react'],
           'vendor-charts': ['recharts'],
           'vendor-editor': ['react-quill-new', 'quill'],
+          'vendor-export': ['jspdf', 'jspdf-autotable', 'xlsx'],
         },
       },
     },

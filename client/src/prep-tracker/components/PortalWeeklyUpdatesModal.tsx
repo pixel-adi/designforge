@@ -23,10 +23,33 @@ export interface WeeklyRelease {
 
 export const PORTAL_RELEASES: WeeklyRelease[] = [
   {
+    version: 'v2.13.0',
+    weekLabel: 'Designforge Final 15 — Personalised 15-Day Study Plan',
+    releaseDate: 'Fri 04 Dec 2026',
+    isLatest: true,
+    items: [
+      {
+        type: 'feature',
+        title: 'Final 15 Diagnostic & Design Personality Archetype',
+        description: 'Take a 12–15 minute diagnostic from the Final 15 Plan menu to uncover your 8-skill readiness map, Design Personality Archetype, and Target Stream strategy for B.Des or M.Des.',
+      },
+      {
+        type: 'feature',
+        title: 'Non-Repetitive 15-Day Tracker & 1-Click Practice Links',
+        description: 'Every day includes distinct stream-matched design briefs, expandable step-by-step instructions, a Busy-Day Backup Mode, and 1-click links into the Question Bank.',
+      },
+      {
+        type: 'improvement',
+        title: 'Visual Readiness PDF, 15-Day Schedule PDF & Editable Excel',
+        description: 'Download your personalised Readiness Report PDF with visual skill charts, printable 15-day timetable PDF, or editable Excel (.xlsx) tracker from the Final 15 workspace.',
+      },
+    ],
+  },
+  {
     version: 'v2.12.0',
     weekLabel: 'Best Sketches Gallery & 2-Part Part B Feedback',
     releaseDate: 'Thu 03 Dec 2026',
-    isLatest: true,
+    isLatest: false,
     items: [
       {
         type: 'feature',

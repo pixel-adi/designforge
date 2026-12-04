@@ -150,6 +150,32 @@ serve(async (req) => {
     }
 
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey || fallbackAnonKey);
+
+    // Prevent duplicate/spam OpenAI calls if student already submitted for active campaign
+    const { data: activeCamp } = await supabaseAdmin
+      .from("final15_campaigns")
+      .select("id")
+      .eq("is_active", true)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (activeCamp?.id) {
+      const { data: existingAttempt } = await supabaseAdmin
+        .from("final15_attempts")
+        .select("id")
+        .eq("user_id", userData.user.id)
+        .eq("campaign_id", activeCamp.id)
+        .maybeSingle();
+
+      if (existingAttempt?.id) {
+        return new Response(JSON.stringify({ error: "Diagnostic already completed for this campaign" }), {
+          status: 409,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
     const { data: settings } = await supabaseAdmin.from("system_settings").select("key, value");
 
     const openaiKey =

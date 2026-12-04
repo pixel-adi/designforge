@@ -127,7 +127,17 @@ export default function Final15Landing() {
               exactly what to improve before NID DAT Prelims (20 December 2026).
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Button size="lg" onClick={handleStart} className="bg-primary hover:bg-primary/90 text-white font-bold h-12 px-6 gap-2 shadow-md shadow-primary/20">
+              <Button
+                size="lg"
+                onClick={handleStart}
+                onMouseEnter={() => {
+                  import("./Final15Workspace");
+                }}
+                onFocus={() => {
+                  import("./Final15Workspace");
+                }}
+                className="bg-primary hover:bg-primary/90 text-white font-bold h-12 px-6 gap-2 shadow-md shadow-primary/20"
+              >
                 Start My Free Assessment <ArrowRight className="w-4 h-4" />
               </Button>
               <Button

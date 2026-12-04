@@ -15,11 +15,6 @@ import {
 } from "@/final15/engine";
 import { FINAL15_QUESTIONS, FINAL15_SKILLS, SkillKey } from "@/final15/spec";
 import {
-  exportFinal15ReportPdf,
-  exportFinal15TrackerPdf,
-  exportFinal15TrackerXlsx,
-} from "@/final15/exports";
-import {
   PolarAngleAxis,
   PolarGrid,
   PolarRadiusAxis,
@@ -92,6 +87,10 @@ export default function Final15Workspace() {
   const [selectedDayNum, setSelectedDayNum] = useState<number>(1);
   const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
   const [updatingStream, setUpdatingStream] = useState(false);
+  const [showWorkspaceTour, setShowWorkspaceTour] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return !localStorage.getItem("df_f15_workspace_tour_v1");
+  });
 
   // Questionnaire / Draft state
   const [hasDraftToResume, setHasDraftToResume] = useState(false);
@@ -426,6 +425,11 @@ export default function Final15Workspace() {
         }
       }
 
+      await supabase.rpc("update_final15_stream", {
+        p_campaign_id: campaign.id,
+        p_stream: newStream,
+      });
+
       setAttempt({ ...attempt, answers: updatedAnswers });
       setAnalysis(rebuilt);
       setTrackerDays(updatedDays);
@@ -714,7 +718,8 @@ export default function Final15Workspace() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => {
+              onClick={async () => {
+                const { exportFinal15ReportPdf } = await import("@/final15/exports");
                 exportFinal15ReportPdf({ studentName: analysis.personal.displayName, analysis, report, generatedAt: attempt?.submitted_at });
                 logDownloadEvent("download_pdf_report");
               }}
@@ -760,6 +765,28 @@ export default function Final15Workspace() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {showWorkspaceTour && (
+          <div className="bg-blue-50/90 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="space-y-1 text-xs text-blue-950">
+              <p className="font-bold text-blue-900">Quick Guide to Your Final 15 Workspace</p>
+              <p className="text-blue-900/80">
+                1. Switch your <strong>Target Stream</strong> anytime on Overview · 2. Click <strong>Steps</strong> inside any Day task for micro-instructions &amp; 1-click Question Bank practice · 3. Download your watermarked PDF &amp; Excel tracker from <strong>Downloads</strong>.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setShowWorkspaceTour(false);
+                localStorage.setItem("df_f15_workspace_tour_v1", "1");
+              }}
+              className="text-xs shrink-0 bg-white"
+            >
+              Got it
+            </Button>
+          </div>
+        )}
+
         {/* TAB 1: VISUAL OVERVIEW */}
         {activeTab === "overview" && (
           <div className="space-y-6">
@@ -1262,7 +1289,8 @@ export default function Final15Workspace() {
                 Includes your Design Personality card, 8-skill bar chart, Strengths vs Gaps, Immediate Exercises, and Exam-Day Playbook.
               </p>
               <Button
-                onClick={() => {
+                onClick={async () => {
+                  const { exportFinal15ReportPdf } = await import("@/final15/exports");
                   exportFinal15ReportPdf({ studentName: analysis.personal.displayName, analysis, report, generatedAt: attempt?.submitted_at });
                   logDownloadEvent("download_pdf_report");
                 }}
@@ -1280,7 +1308,8 @@ export default function Final15Workspace() {
               </p>
               <Button
                 variant="outline"
-                onClick={() => {
+                onClick={async () => {
+                  const { exportFinal15TrackerPdf } = await import("@/final15/exports");
                   const completedMap: Record<number, string[]> = {};
                   trackerDays.forEach((d) => {
                     completedMap[d.day_number] = d.completed_task_ids || [];
@@ -1302,7 +1331,8 @@ export default function Final15Workspace() {
               </p>
               <Button
                 variant="outline"
-                onClick={() => {
+                onClick={async () => {
+                  const { exportFinal15TrackerXlsx } = await import("@/final15/exports");
                   exportFinal15TrackerXlsx({ studentName: analysis.personal.displayName, analysis, days: trackerDays });
                   logDownloadEvent("download_xlsx_tracker");
                 }}

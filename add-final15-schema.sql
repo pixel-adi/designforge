@@ -147,12 +147,22 @@ CREATE POLICY "Users manage own final15 tracker days"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
--- Policies: Events (anyone can log funnel events; admins read aggregate via RPC)
+-- Policies: Events (anyone can log allowlisted funnel events; admins read aggregate via RPC)
 DROP POLICY IF EXISTS "Insert final15 events" ON public.final15_events;
 CREATE POLICY "Insert final15 events"
   ON public.final15_events FOR INSERT
   TO anon, authenticated
-  WITH CHECK (user_id IS NULL OR auth.uid() = user_id);
+  WITH CHECK (
+    (user_id IS NULL OR auth.uid() = user_id)
+    AND event_type IN (
+      'landing_visit',
+      'cta_start_click',
+      'assessment_start',
+      'download_pdf_report',
+      'download_pdf_tracker',
+      'download_xlsx_tracker'
+    )
+  );
 
 -- Transactional Single-Submission RPC
 CREATE OR REPLACE FUNCTION public.submit_final15_attempt(
@@ -298,3 +308,29 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_final15_admin_analytics(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_final15_admin_analytics(UUID) TO authenticated;
+
+-- Safe RPC for students to persist Target Stream updates on their own attempt
+CREATE OR REPLACE FUNCTION public.update_final15_stream(
+  p_campaign_id UUID,
+  p_stream TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  UPDATE public.final15_attempts
+  SET answers = jsonb_set(COALESCE(answers, '{}'::jsonb), '{A01b}', to_jsonb(p_stream), true)
+  WHERE user_id = v_uid AND campaign_id = p_campaign_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_final15_stream(UUID, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.update_final15_stream(UUID, TEXT) TO authenticated;

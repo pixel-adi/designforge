@@ -48,12 +48,11 @@ export default function PortalLogin() {
   const handleGoogleLogin = async () => {
     setLoading(true);
     try {
-      const savedNext = sessionStorage.getItem('df_portal_login_next');
-      const redirectPath = savedNext && savedNext.startsWith('/') ? savedNext : '/portal/dashboard';
+      // Always use whitelisted /portal/login callback; post-auth effect consumes df_portal_login_next
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin + redirectPath
+          redirectTo: window.location.origin + '/portal/login'
         }
       });
       if (error) throw error;
