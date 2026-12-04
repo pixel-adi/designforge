@@ -106,7 +106,7 @@ export default function Final15Landing() {
               15 days. A plan that&apos;s actually yours.
             </h1>
             <p className="text-base text-foreground/70 leading-relaxed max-w-xl">
-              Stop following generic timetables. Take a 12-minute check to unlock your Design Personality, 8-skill readiness map, and a 4-step daily studio tracker—free, with or without login.
+              Stop following generic timetables. Take the full 12-minute diagnostic free, then sign in on the Student Portal to unlock your Design Personality, 8-skill map, and 15-day 4-step tracker.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Button

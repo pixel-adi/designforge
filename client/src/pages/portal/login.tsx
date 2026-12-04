@@ -24,6 +24,9 @@ export default function PortalLogin() {
         sessionStorage.removeItem('df_portal_login_next');
         return saved;
       }
+      if (localStorage.getItem('df_final15_guest_attempt_v1')) {
+        return '/student/final15';
+      }
       return '/portal/dashboard';
     };
 

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Calendar, CheckCircle2, Sparkles, X } from "lucide-react";
@@ -12,21 +13,23 @@ export function Final15PromoModal({ open, onOpenChange }: Final15PromoModalProps
   const [, setLocation] = useLocation();
 
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
+    if (!open) return;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, onOpenChange]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
       onClick={() => onOpenChange(false)}
     >
       <div
@@ -50,7 +53,7 @@ export function Final15PromoModal({ open, onOpenChange }: Final15PromoModalProps
             Final 15: A plan that&apos;s actually yours.
           </h2>
           <p className="text-sm text-foreground/70 leading-relaxed">
-            Take a 12-minute diagnostic to unlock your Design Personality, 8-skill readiness map, and a 15-day 4-step studio tracker—free, even without a portal login.
+            Take the full 12-minute diagnostic free—no login needed to start. Sign in on the Student Portal afterward to view your 15-day 4-step tracker, report &amp; PDFs.
           </p>
         </div>
 
@@ -91,6 +94,7 @@ export function Final15PromoModal({ open, onOpenChange }: Final15PromoModalProps
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

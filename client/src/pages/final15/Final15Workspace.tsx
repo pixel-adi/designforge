@@ -201,6 +201,7 @@ export default function Final15Workspace() {
         }
         setStudentName(resolvedFirst);
 
+        let resolvedMockEvidence: MockEvidenceSummary | null = null;
         if (cand?.id) {
           const { data: mockAttempts } = await supabase
             .from("exam_attempts")
@@ -213,7 +214,7 @@ export default function Final15Workspace() {
             const validScores = mockAttempts
               .map((m: any) => Number(m.part_a_score))
               .filter((n: number) => !isNaN(n) && n > 0);
-            setMockEvidence({
+            resolvedMockEvidence = {
               totalMockAttempts: mockAttempts.length,
               avgPartAPercent:
                 validScores.length > 0
@@ -221,7 +222,8 @@ export default function Final15Workspace() {
                   : null,
               avgPartBPercent: null,
               partBCount: 0,
-            });
+            };
+            setMockEvidence(resolvedMockEvidence);
           }
         }
 
@@ -277,6 +279,87 @@ export default function Final15Workspace() {
           }
           setLoading(false);
           return;
+        }
+
+        // Auto-migrate completed guest assessment when the user signs up / signs in on the portal
+        const pendingGuestAttemptRaw = localStorage.getItem("df_final15_guest_attempt_v1");
+        if (pendingGuestAttemptRaw && active) {
+          try {
+            const parsedGuest = JSON.parse(pendingGuestAttemptRaw);
+            if (parsedGuest?.answers) {
+              const todayIso = new Date().toISOString().slice(0, 10);
+              const guestDisplayName = parsedGuest.answers["A00"] || resolvedFirst;
+              const migratedComputed = evaluateFinal15(parsedGuest.answers, {
+                displayName: guestDisplayName,
+                mockEvidence: resolvedMockEvidence,
+                todayDate: todayIso,
+                campaignStartDate: camp.start_date,
+                campaignEndDate: camp.end_date,
+              });
+              const migratedReport: Final15Report =
+                parsedGuest.ai_report && parsedGuest.ai_report.headline
+                  ? parsedGuest.ai_report
+                  : buildFallbackReport(migratedComputed);
+
+              const idempotencyKey = `${uid}-${camp.id}-migrated-${Date.now()}`;
+              const { error: migErr } = await supabase.rpc("submit_final15_attempt", {
+                p_campaign_id: camp.id,
+                p_idempotency_key: idempotencyKey,
+                p_track: migratedComputed.track,
+                p_answers: parsedGuest.answers,
+                p_mock_evidence: resolvedMockEvidence,
+                p_skill_scores: migratedComputed.skills,
+                p_evidence_summary: {
+                  readinessBand: migratedComputed.readinessBand,
+                  overallIndex: migratedComputed.overallIndex,
+                },
+                p_priorities: migratedComputed.priorities,
+                p_personal_adjustments: migratedComputed.personal,
+                p_ai_report: migratedReport,
+                p_ai_status: parsedGuest.ai_report ? "openai" : "fallback",
+                p_scoring_version: migratedComputed.scoringVersion,
+                p_tracker_days: migratedComputed.schedule,
+              });
+
+              if (!migErr) {
+                localStorage.removeItem("df_final15_guest_attempt_v1");
+                localStorage.removeItem("df_final15_guest_tracker_v1");
+                localStorage.removeItem("df_final15_guest_draft_v1");
+                localStorage.removeItem("df_final15_guest_profile_v1");
+
+                const { data: savedAttempt } = await supabase
+                  .from("final15_attempts")
+                  .select("*")
+                  .eq("user_id", uid)
+                  .eq("campaign_id", camp.id)
+                  .single();
+
+                const { data: migratedDays } = await supabase
+                  .from("final15_tracker_days")
+                  .select("*")
+                  .eq("user_id", uid)
+                  .eq("campaign_id", camp.id)
+                  .order("day_number", { ascending: true });
+
+                setAttempt(savedAttempt);
+                setAnalysis(migratedComputed);
+                setStudentName(migratedComputed.personal.displayName);
+                setReport(migratedReport);
+                setTrackerDays((migratedDays || []) as TrackerRow[]);
+                setShowQuestionnaire(false);
+                setHasDraftToResume(false);
+                setActiveTab("overview");
+                toast({
+                  title: `Welcome, ${migratedComputed.personal.displayName}!`,
+                  description: "Your Final 15 Report and 15-Day Tracker are now unlocked on your portal.",
+                });
+                setLoading(false);
+                return;
+              }
+            }
+          } catch (migCatchErr) {
+            console.warn("Guest assessment migration fallback:", migCatchErr);
+          }
         }
 
         const { data: draft } = await supabase
@@ -1005,6 +1088,79 @@ export default function Final15Workspace() {
   }
 
   if (!analysis || !report) return null;
+
+  // Guest Post-Assessment Gate: do NOT show the report, tracker, or downloads directly to non-signed-up users
+  if (isGuestMode) {
+    return (
+      <div className="min-h-screen bg-background text-foreground flex flex-col">
+        <header className="bg-white border-b border-black/10">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <img src={logoImg} alt="Designforge" className="h-8" />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setLocation("/final15")}
+              className="text-xs font-semibold gap-1.5"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Final 15
+            </Button>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
+          <div className="w-full max-w-2xl bg-white border border-black/10 rounded-3xl p-6 sm:p-9 shadow-sm space-y-6">
+            <div className="space-y-2 text-center">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Assessment Complete · {analysis.track} ({analysis.stream})
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+                {analysis.personal.displayName}, your Final 15 Plan &amp; 15-Day Tracker are ready!
+              </h1>
+              <p className="text-sm text-foreground/70 max-w-lg mx-auto leading-relaxed">
+                Sign up or sign in to the Designforge Student Portal with Google to unlock your full report, personalised 15-day tracker, and downloadable PDFs.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {[
+                { title: "Your Design Personality", sub: "Personal superpower, watch-out & 15-day edge" },
+                { title: "8-Skill Readiness Map", sub: "What's working vs. your top 2 score bottlenecks" },
+                { title: "15-Day 4-Step Studio Tracker", sub: "Daily Warm-Up, Main Brief, Support Audit & Wrap-Up" },
+                { title: "PDF & Excel Downloads + Portal", sub: "Readiness PDF, Exam Tracker 2027 & Question Bank" },
+              ].map((item) => (
+                <div
+                  key={item.title}
+                  className="flex items-start gap-3 p-3.5 rounded-2xl bg-background border border-black/10"
+                >
+                  <div className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                    <Lock className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <p className="font-bold text-foreground">{item.title}</p>
+                    <p className="text-foreground/60 mt-0.5">{item.sub}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 text-xs text-amber-950 text-center">
+              <strong>No retake needed:</strong> Your 39 diagnostic answers are safely saved in this browser and will sync automatically the moment you sign in.
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Button
+                size="lg"
+                onClick={() => setLocation("/portal/login?next=/student/final15")}
+                className="flex-1 h-12 rounded-full bg-primary hover:bg-primary/90 text-white font-bold gap-2 shadow-[0_4px_14px_0_rgb(255,107,107,0.35)]"
+              >
+                Sign Up / Sign In to View My Report <ArrowRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const activeDay = trackerDays.find((d) => d.day_number === selectedDayNum) || trackerDays[0];
 
