@@ -41,12 +41,15 @@ const AdminClassNotes = lazy(() => import("@/pages/admin/admin-class-notes"));
 const AdminStaff = lazy(() => import("@/pages/admin/admin-staff"));
 const AdminMentorPlaceholder = lazy(() => import("@/pages/admin/admin-mentor-placeholder"));
 const AdminPrepTracker = lazy(() => import("@/pages/admin/admin-prep-tracker"));
+const AdminFinal15 = lazy(() => import("@/pages/admin/admin-final15"));
 
 // Candidate Portal
 const PortalLogin = lazy(() => import("@/pages/portal/login"));
 const PortalDashboard = lazy(() => import("@/pages/portal/dashboard"));
 const PortalTestEngine = lazy(() => import("@/pages/portal/test-engine"));
 const PortalPrepTracker = lazy(() => import("@/pages/portal/prep-tracker"));
+const Final15Landing = lazy(() => import("@/pages/final15/Final15Landing"));
+const Final15Workspace = lazy(() => import("@/pages/final15/Final15Workspace"));
 
 // Per-route wrapper — each page gets its own ErrorBoundary so one crash
 // doesn't bring down the entire app, just that single page.
@@ -85,6 +88,8 @@ function Router() {
         <Route path="/terms">{() => <PageWrapper><TermsOfService /></PageWrapper>}</Route>
 
         {/* Candidate Portal */}
+        <Route path="/final15">{() => <PageWrapper><Final15Landing /></PageWrapper>}</Route>
+        <Route path="/student/final15">{() => <PageWrapper><Final15Workspace /></PageWrapper>}</Route>
         <Route path="/portal/login">{() => <PageWrapper><PortalLogin /></PageWrapper>}</Route>
         <Route path="/portal/dashboard">{() => <PageWrapper><PortalDashboard /></PageWrapper>}</Route>
         <Route path="/portal/prep-tracker">{() => <PageWrapper><PortalDashboard /></PageWrapper>}</Route>
@@ -99,6 +104,9 @@ function Router() {
         </Route>
         <Route path="/admin/prep-tracker">
           {() => <PageWrapper><AdminPrepTracker /></PageWrapper>}
+        </Route>
+        <Route path="/admin/final15">
+          {() => <PageWrapper><AdminFinal15 /></PageWrapper>}
         </Route>
         <Route path="/admin/ranks">
           {() => <PageWrapper><AdminLayout><AdminRanks /></AdminLayout></PageWrapper>}

@@ -12,16 +12,31 @@ export default function PortalLogin() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    // If user already has an active session, redirect straight to dashboard
+    const params = new URLSearchParams(window.location.search);
+    const nextParam = params.get('next');
+    if (nextParam && nextParam.startsWith('/')) {
+      sessionStorage.setItem('df_portal_login_next', nextParam);
+    }
+
+    const getRedirectPath = () => {
+      const saved = sessionStorage.getItem('df_portal_login_next');
+      if (saved && saved.startsWith('/')) {
+        sessionStorage.removeItem('df_portal_login_next');
+        return saved;
+      }
+      return '/portal/dashboard';
+    };
+
+    // If user already has an active session, redirect straight to target
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
-        setLocation('/portal/dashboard');
+        setLocation(getRedirectPath());
       }
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' && session?.user) {
-        setLocation('/portal/dashboard');
+        setLocation(getRedirectPath());
       }
     });
 
@@ -33,10 +48,12 @@ export default function PortalLogin() {
   const handleGoogleLogin = async () => {
     setLoading(true);
     try {
+      const savedNext = sessionStorage.getItem('df_portal_login_next');
+      const redirectPath = savedNext && savedNext.startsWith('/') ? savedNext : '/portal/dashboard';
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin + '/portal/dashboard'
+          redirectTo: window.location.origin + redirectPath
         }
       });
       if (error) throw error;

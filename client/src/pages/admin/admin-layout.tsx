@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabaseClient";
-import { LayoutDashboard, Trophy, Calendar, BookOpen, Users, Mail, LogOut, Loader2, Menu, X, FileQuestion, ClipboardList, PenTool, Lightbulb, ClipboardCheck, FileText, Shield } from "lucide-react";
+import { LayoutDashboard, Trophy, Calendar, BookOpen, Users, Mail, LogOut, Loader2, Menu, X, FileQuestion, ClipboardList, PenTool, Lightbulb, ClipboardCheck, FileText, Shield, Sparkles } from "lucide-react";
 import logoImg from "@assets/DF_BLACK_RED_1773094379878.png";
 
 const allNavItems = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
   { label: "Prep Tracker", href: "/admin/prep-tracker", icon: Calendar },
+  { label: "Final 15", href: "/admin/final15", icon: Sparkles },
   { label: "Ranks", href: "/admin/ranks", icon: Trophy },
   { label: "Workshops", href: "/admin/workshops", icon: Calendar },
   { label: "Programs", href: "/admin/programs", icon: BookOpen },
@@ -27,6 +28,7 @@ const roleNavPermissions: Record<string, string[]> = {
   admin: [
     "/admin/dashboard",
     "/admin/prep-tracker",
+    "/admin/final15",
     "/admin/ranks",
     "/admin/workshops",
     "/admin/programs",

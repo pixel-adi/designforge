@@ -2411,6 +2411,16 @@ export default function PortalDashboard() {
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
               </span>
             </button>
+            <button
+              onClick={() => setLocation('/student/final15')}
+              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors text-foreground/70 hover:bg-black/5 hover:text-foreground"
+            >
+              <Sparkles className="w-4 h-4 text-primary" />
+              <span className="flex-1 text-left">
+                Final 15 Plan
+                <span className="block text-[10px] font-normal text-foreground/50 leading-tight">15-Day AI Study Plan</span>
+              </span>
+            </button>
           </div>
 
           <p className="px-4 text-xs font-semibold uppercase tracking-wider text-foreground/40 mb-2 mt-6">Resources</p>
