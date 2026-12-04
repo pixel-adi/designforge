@@ -40,10 +40,22 @@ function runTests() {
   assert.equal(bdes.schedule.length, 15);
   assert.equal(bdes.schedule.filter((d) => d.is_checkpoint).length, 3);
 
-  // Verify primary task titles are distinct across all 15 days (no repetitive templates!)
-  const primaryTitles = bdes.schedule.map((d) => d.tasks[0]?.title);
+  // Verify step 2 primary task titles are distinct across all 15 days and durations sum cleanly
+  const primaryTitles = bdes.schedule.map((d) => d.tasks.find((t) => t.kind === "primary")?.title || d.tasks[0]?.title);
   assert.equal(new Set(primaryTitles).size, 15);
-  assert.equal(bdes.schedule[0].tasks[0].question_bank_filter?.stream, "Product Design");
+  const firstDayPrimary = bdes.schedule[0].tasks.find((t) => t.kind === "primary")!;
+  assert.equal(firstDayPrimary.question_bank_filter?.stream, "Product Design");
+  assert.equal(bdes.schedule[0].tasks[0].step_label, "Step 1 · Warm-Up");
+  assert.equal(firstDayPrimary.step_label, "Step 2 · Main Studio Brief");
+  assert.ok(Boolean(firstDayPrimary.why_this_matters));
+  assert.ok(Boolean(bdes.schedule[0].reflection_prompt));
+  for (const day of bdes.schedule) {
+    const sum = day.tasks.reduce((acc, t) => acc + t.duration_minutes, 0);
+    assert.equal(sum, day.planned_minutes);
+    for (const t of day.tasks) {
+      assert.ok(!/^\d+[-\s]*min/i.test(t.title), `Task title should not hardcode a mismatched minute prefix: ${t.title}`);
+    }
+  }
 
   // 3. M.Des branching & contradictions + Personality Archetype
   const mdes = evaluateFinal15({
@@ -75,6 +87,31 @@ function runTests() {
   assert.equal(report.plan_highlights.length, 5);
   assert.ok(report.headline.includes("Meera"));
   assert.ok(report.personality.personal_note.includes("Meera"));
+
+  // 6. Focus Batch 5-axis Part B rubric corroboration
+  const enriched = evaluateFinal15(
+    { A00: "Meera", A01: "B.Des", A01b: "Product Design", A02: "90 min", A03: "3 hours" },
+    {
+      mockEvidence: {
+        totalMockAttempts: 4,
+        avgPartAPercent: 80,
+        avgPartBPercent: 60,
+        partBCount: 3,
+        rubricAverages: {
+          problemUnderstanding: 45,
+          conceptOriginality: 82,
+          visualClarity: 50,
+          feasibilityDetailing: 40,
+          timeCompleteness: 48,
+        },
+      },
+    }
+  );
+  assert.ok(enriched.skills.decode.mockCorroboration?.includes("45%"));
+  assert.ok(enriched.skills.ideation.mockCorroboration?.includes("82%"));
+  assert.ok(enriched.skills.visual.mockCorroboration?.includes("50%"));
+  assert.ok(enriched.skills.communication.mockCorroboration?.includes("40%"));
+  assert.ok(enriched.skills.execution.mockCorroboration?.includes("48%"));
 
   console.log("All Final 15 engine tests passed!");
 }

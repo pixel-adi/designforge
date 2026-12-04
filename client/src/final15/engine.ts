@@ -82,9 +82,11 @@ export interface PersonalAdjustments {
 
 export interface TrackerTask {
   id: string;
+  step_label?: string;
   kind: "primary" | "secondary" | "maintenance" | "review";
   skill: SkillKey;
   title: string;
+  why_this_matters?: string;
   duration_minutes: number;
   success_criterion: string;
   instructions?: string[];
@@ -108,6 +110,15 @@ export interface PlannedDay {
   };
   expected_outcome: string;
   focus_note?: string;
+  reflection_prompt?: string;
+}
+
+export interface RubricAverages {
+  problemUnderstanding: number | null;
+  conceptOriginality: number | null;
+  visualClarity: number | null;
+  feasibilityDetailing: number | null;
+  timeCompleteness: number | null;
 }
 
 export interface MockEvidenceSummary {
@@ -115,6 +126,9 @@ export interface MockEvidenceSummary {
   avgPartAPercent: number | null;
   avgPartBPercent: number | null;
   partBCount: number;
+  rubricAverages?: RubricAverages | null;
+  recentMentorHighlights?: string[];
+  lastSyncedAt?: string;
 }
 
 export interface DeterministicAnalysis {
@@ -512,7 +526,29 @@ export function evaluateFinal15(
         acc.reasoning.negReasons.push(reason);
       }
     }
-    if (mockEv.avgPartBPercent !== null && mockEv.partBCount > 0) {
+    if (mockEv.rubricAverages) {
+      const rubricMappings: Array<{ skill: SkillKey; val: number | null; label: string }> = [
+        { skill: "decode", val: mockEv.rubricAverages.problemUnderstanding, label: "Problem Understanding" },
+        { skill: "ideation", val: mockEv.rubricAverages.conceptOriginality, label: "Concept Originality" },
+        { skill: "visual", val: mockEv.rubricAverages.visualClarity, label: "Visual Clarity" },
+        { skill: "communication", val: mockEv.rubricAverages.feasibilityDetailing, label: "Feasibility & Detailing" },
+        { skill: "execution", val: mockEv.rubricAverages.timeCompleteness, label: "Time & Completeness" },
+      ];
+      for (const item of rubricMappings) {
+        if (item.val === null) continue;
+        const delta = item.val >= 75 ? 1.1 : item.val >= 55 ? 0.2 : -1.1;
+        const reason = `Mentor Part B rubric (${item.label}) averages ${Math.round(item.val)}%`;
+        acc[item.skill].weightedSum += delta * 0.85;
+        acc[item.skill].weightSum += 0.85;
+        if (delta > 0) {
+          acc[item.skill].posCount += 1;
+          acc[item.skill].posReasons.push(reason);
+        } else {
+          acc[item.skill].negCount += 1;
+          acc[item.skill].negReasons.push(reason);
+        }
+      }
+    } else if (mockEv.avgPartBPercent !== null && mockEv.partBCount > 0) {
       const delta = mockEv.avgPartBPercent >= 70 ? 1.0 : mockEv.avgPartBPercent >= 50 ? 0.2 : -1.0;
       const reason = `Evaluated Part B mocks average ${Math.round(mockEv.avgPartBPercent)}%`;
       acc.visual.weightedSum += delta * 0.6;
@@ -575,8 +611,18 @@ export function evaluateFinal15(
       mockCorroboration:
         s === "reasoning" && mockEv?.avgPartAPercent != null
           ? `Mock Part A avg: ${Math.round(mockEv.avgPartAPercent)}%`
+          : s === "decode" && mockEv?.rubricAverages?.problemUnderstanding != null
+          ? `Mentor Rubric (Problem): ${Math.round(mockEv.rubricAverages.problemUnderstanding)}%`
+          : s === "ideation" && mockEv?.rubricAverages?.conceptOriginality != null
+          ? `Mentor Rubric (Originality): ${Math.round(mockEv.rubricAverages.conceptOriginality)}%`
+          : s === "visual" && mockEv?.rubricAverages?.visualClarity != null
+          ? `Mentor Rubric (Visual): ${Math.round(mockEv.rubricAverages.visualClarity)}%`
           : s === "visual" && mockEv?.avgPartBPercent != null
           ? `Mock Part B avg: ${Math.round(mockEv.avgPartBPercent)}%`
+          : s === "communication" && mockEv?.rubricAverages?.feasibilityDetailing != null
+          ? `Mentor Rubric (Feasibility): ${Math.round(mockEv.rubricAverages.feasibilityDetailing)}%`
+          : s === "execution" && mockEv?.rubricAverages?.timeCompleteness != null
+          ? `Mentor Rubric (Timing): ${Math.round(mockEv.rubricAverages.timeCompleteness)}%`
           : null,
     };
   }
@@ -731,19 +777,35 @@ export function evaluateFinal15(
   const qbStream = streamStrategy.stream !== "Open / Exploring multiple" ? streamStrategy.stream : undefined;
 
   const maintVariants = [
-    "8-min perspective & contour warm-up",
-    "10-min human scale & posture check",
-    "3-second sheet hierarchy squint audit",
-    "8-item Part A rapid pattern sprint",
-    "5-card material & joinery recall",
+    {
+      title: "Perspective & Contour Line Warm-Up",
+      criterion: "Complete smooth, confident line & box studies without erasing",
+    },
+    {
+      title: "Human Scale & Posture Proportion Check",
+      criterion: "Sketch 3 distinct human-object interactions with accurate proportions",
+    },
+    {
+      title: "3-Second Sheet Hierarchy Squint Audit",
+      criterion: "Main visual, title, and callouts read clearly in a 3-second glance",
+    },
+    {
+      title: "Part A Rapid Pattern & Observation Sprint",
+      criterion: "Solve 8 timed aptitude prompts with zero careless misreads",
+    },
+    {
+      title: "Material, Joinery & Ergonomics Index Recall",
+      criterion: "Recall 5 real-world material joints and sketch quick section details",
+    },
   ];
   const reviewVariants = [
-    "Log 1 recurring mistake & blind reattempt",
-    "Audit unfinished annotations from today's sheet",
-    "48-hour spaced recall on missed items",
-    "Compare today's layout against a Best Sketch",
-    "Timed 5-min self-critique using 5-axis rubric",
+    "Log 1 Recurring Mistake & Blind Reattempt",
+    "Audit Unfinished Annotations on Today's Sheet",
+    "48-Hour Spaced Recall on Missed Items",
+    "Compare Today's Layout Against a Best Sketch",
+    "Self-Critique Using the 5-Axis NID Rubric",
   ];
+  const stripDurationPrefix = (t: string) => t.replace(/^\d+[-\s]*min(?:ute)?s?\s+/i, "").trim();
 
   const schedule: PlannedDay[] = [];
   for (let dayNum = 1; dayNum <= 15; dayNum++) {
@@ -764,19 +826,27 @@ export function evaluateFinal15(
     const secondaryTarget = dayNum % 2 === 1 ? p2 : p1;
     const dayBrief = streamStrategy.dailyBriefs[(dayNum - 1) % streamStrategy.dailyBriefs.length];
 
-    const primaryDuration = Math.max(20, Math.round(budget * 0.45));
-    const secondaryDuration = Math.max(15, Math.round(budget * 0.25));
-    const maintDuration = Math.max(10, Math.round(budget * 0.15));
-    const reviewDuration = Math.max(10, budget - primaryDuration - secondaryDuration - maintDuration);
+    const maintDuration = Math.max(10, Math.min(15, Math.round((budget * 0.15) / 5) * 5));
+    const reviewDuration = Math.max(10, Math.min(15, Math.round((budget * 0.15) / 5) * 5));
+    const coreBudget = Math.max(30, budget - maintDuration - reviewDuration);
+    const primaryDuration = Math.max(20, Math.round((coreBudget * 0.62) / 5) * 5);
+    const secondaryDuration = Math.max(10, coreBudget - primaryDuration);
+
+    const maintItem = maintVariants[(dayNum - 1) % maintVariants.length];
+    const cleanPrimaryTitle = stripDurationPrefix(primaryTarget.exercise.title);
+    const cleanSecondaryTitle = stripDurationPrefix(secondaryTarget.exercise.title);
+    const maintSkillName = FINAL15_SKILLS[maintSkill]?.name || "Core Craft";
 
     const tasks: TrackerTask[] =
       dayNum === 15
         ? [
             {
               id: `d${dayNum}-t1`,
+              step_label: "Step 1 · Light Warm-Up",
               kind: "maintenance",
               skill: maintSkill,
-              title: `${dayBrief} (light 15-min confidence warm-up)`,
+              title: `${dayBrief} (Light Confidence Warm-Up)`,
+              why_this_matters: "Keeps your drawing hand loose and calm the day before the exam without mental fatigue.",
               duration_minutes: 15,
               success_criterion: "Loose, confident lines without fatigue",
               instructions: ["Draw at comfortable pace—no heavy shading or new timed mocks today."],
@@ -784,11 +854,13 @@ export function evaluateFinal15(
             },
             {
               id: `d${dayNum}-t2`,
+              step_label: "Step 2 · Exam Readiness",
               kind: "review",
               skill: "execution",
               title: personal.unresolvedLogistics
                 ? `Finalize exam logistics: ${personal.unresolvedLogistics}`
                 : "Verify admit card, stationery kit, ID & travel route",
+              why_this_matters: "Eliminates morning-of stress so 100% of your energy goes into the paper.",
               duration_minutes: 15,
               success_criterion: "Exam bag packed and route confirmed before evening",
               instructions: ["Pack extra fineliners, pencils, eraser, admit card, and valid photo ID."],
@@ -798,9 +870,24 @@ export function evaluateFinal15(
         : [
             {
               id: `d${dayNum}-t1`,
+              step_label: "Step 1 · Warm-Up",
+              kind: "maintenance",
+              skill: maintSkill,
+              title: maintItem.title,
+              why_this_matters: `Activates your hand-eye coordination and keeps your ${maintSkillName.toLowerCase()} strength sharp before timed work.`,
+              duration_minutes: maintDuration,
+              success_criterion: maintItem.criterion,
+              instructions: maintEx.instructions,
+              materials: maintEx.materials,
+              exercise_id: maintEx.exercise_id,
+            },
+            {
+              id: `d${dayNum}-t2`,
+              step_label: "Step 2 · Main Studio Brief",
               kind: "primary",
               skill: primaryTarget.skill,
-              title: `${primaryTarget.exercise.title}: ${dayBrief}`,
+              title: `${cleanPrimaryTitle}: ${dayBrief}`,
+              why_this_matters: `Targets your #${primaryTarget.rank} priority (${primaryTarget.skillName}): ${primaryTarget.reason}.`,
               duration_minutes: primaryDuration,
               success_criterion: primaryTarget.exercise.success_criterion,
               instructions: primaryTarget.exercise.instructions,
@@ -813,10 +900,12 @@ export function evaluateFinal15(
               },
             },
             {
-              id: `d${dayNum}-t2`,
+              id: `d${dayNum}-t3`,
+              step_label: "Step 3 · Support / Audit",
               kind: "secondary",
               skill: secondaryTarget.skill,
-              title: `Day ${dayNum} ${secondaryTarget.skillName}: ${secondaryTarget.exercise.title}`,
+              title: `${secondaryTarget.skillName}: ${cleanSecondaryTitle}`,
+              why_this_matters: `Builds your #${secondaryTarget.rank} priority (${secondaryTarget.skillName}) in your ${streamStrategy.stream} context.`,
               duration_minutes: secondaryDuration,
               success_criterion: secondaryTarget.exercise.success_criterion,
               instructions: secondaryTarget.exercise.instructions,
@@ -829,23 +918,14 @@ export function evaluateFinal15(
               },
             },
             {
-              id: `d${dayNum}-t3`,
-              kind: "maintenance",
-              skill: maintSkill,
-              title: maintVariants[(dayNum - 1) % maintVariants.length],
-              duration_minutes: maintDuration,
-              success_criterion: maintEx.success_criterion,
-              instructions: maintEx.instructions,
-              materials: maintEx.materials,
-              exercise_id: maintEx.exercise_id,
-            },
-            {
               id: `d${dayNum}-t4`,
+              step_label: "Step 4 · Wrap-Up & Reflection",
               kind: "review",
               skill: "review",
               title: isCheckpoint
-                ? `Day ${dayNum} Checkpoint: ${reviewEx.title}`
+                ? `Day ${dayNum} Checkpoint: ${stripDurationPrefix(reviewEx.title)}`
                 : reviewVariants[(dayNum - 1) % reviewVariants.length],
+              why_this_matters: "Turns today's friction into a concrete rule so the same mistake does not repeat in the exam.",
               duration_minutes: reviewDuration,
               success_criterion: "Log 1 recurring mistake and re-test without notes",
               instructions: reviewEx.instructions,
@@ -871,6 +951,10 @@ export function evaluateFinal15(
         dayNum === 15
           ? "Rested, calm, and logistically ready for NID DAT Prelims."
           : `Sharper ${primaryTarget.skillName.toLowerCase()} applied to ${dayBrief.toLowerCase()}.`,
+      reflection_prompt:
+        dayNum === 15
+          ? "Confirm your bag is packed, route is checked, and write one calm reminder for tomorrow."
+          : `During "${dayBrief}", what slowed you down most, and what one rule will you apply tomorrow?`,
     });
   }
 

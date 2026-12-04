@@ -2429,6 +2429,8 @@ export default function PortalDashboard() {
             </button>
             <div className="relative">
               <button
+                onMouseEnter={() => { void import("@/pages/final15/Final15Workspace"); }}
+                onFocus={() => { void import("@/pages/final15/Final15Workspace"); }}
                 onClick={() => { dismissFinal15Guide(); setLocation('/student/final15'); }}
                 title="New: Take a 12-min diagnostic to get your Design Personality & personalised 15-day study plan"
                 className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors text-foreground/80 bg-primary/5 hover:bg-primary/10 hover:text-primary border border-primary/15"

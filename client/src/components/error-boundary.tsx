@@ -22,6 +22,23 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
+    const msg = error?.message || "";
+    const isChunkError =
+      msg.includes("Failed to fetch dynamically imported module") ||
+      msg.includes("Importing a module script failed") ||
+      msg.includes("ChunkLoadError") ||
+      error?.name === "ChunkLoadError";
+    if (isChunkError && typeof window !== "undefined") {
+      try {
+        const lastReload = Number(sessionStorage.getItem("df_chunk_reload_ts") || "0");
+        if (Date.now() - lastReload > 15000) {
+          sessionStorage.setItem("df_chunk_reload_ts", String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage access failures
+      }
+    }
   }
 
   public render() {

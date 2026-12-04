@@ -4,6 +4,31 @@ import { supabase } from "@/lib/supabaseClient";
 import { LayoutDashboard, Trophy, Calendar, BookOpen, Users, Mail, LogOut, Loader2, Menu, X, FileQuestion, ClipboardList, PenTool, Lightbulb, ClipboardCheck, FileText, Shield, Sparkles } from "lucide-react";
 import logoImg from "@assets/DF_BLACK_RED_1773094379878.png";
 
+const prefetchedAdminRoutes = new Set<string>();
+function prefetchAdminRoute(href: string) {
+  if (prefetchedAdminRoutes.has(href)) return;
+  prefetchedAdminRoutes.add(href);
+  switch (href) {
+    case "/admin/dashboard": void import("@/pages/admin/admin-dashboard"); break;
+    case "/admin/ranks": void import("@/pages/admin/admin-ranks"); break;
+    case "/admin/workshops": void import("@/pages/admin/admin-workshops"); break;
+    case "/admin/programs": void import("@/pages/admin/admin-programs"); break;
+    case "/admin/registrations": void import("@/pages/admin/admin-registrations"); break;
+    case "/admin/subscribers": void import("@/pages/admin/admin-subscribers"); break;
+    case "/admin/exam-questions": void import("@/pages/admin/admin-exam-questions"); break;
+    case "/admin/exam-tests": void import("@/pages/admin/admin-exam-tests"); break;
+    case "/admin/part-b-evaluations": void import("@/pages/admin/admin-part-b-evaluations"); break;
+    case "/admin/users": void import("@/pages/admin/admin-users"); break;
+    case "/admin/study-materials": void import("@/pages/admin/admin-study-materials"); break;
+    case "/admin/assignments": void import("@/pages/admin/admin-assignments"); break;
+    case "/admin/class-notes": void import("@/pages/admin/admin-class-notes"); break;
+    case "/admin/staff": void import("@/pages/admin/admin-staff"); break;
+    case "/admin/mentors-placeholder": void import("@/pages/admin/admin-mentor-placeholder"); break;
+    case "/admin/prep-tracker": void import("@/pages/admin/admin-prep-tracker"); break;
+    case "/admin/final15": void import("@/pages/admin/admin-final15"); break;
+  }
+}
+
 const allNavItems = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
   { label: "Prep Tracker", href: "/admin/prep-tracker", icon: Calendar },
@@ -221,6 +246,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               <a
                 key={item.href}
                 href={item.href}
+                onMouseEnter={() => prefetchAdminRoute(item.href)}
+                onFocus={() => prefetchAdminRoute(item.href)}
                 onClick={(e) => { e.preventDefault(); setLocation(item.href); setSidebarOpen(false); }}
                 className={`flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all ${
                   isActive

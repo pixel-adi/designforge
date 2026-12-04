@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, type ComponentType } from "react";
 import React from "react";
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
@@ -9,47 +9,78 @@ import { ScrollToTop } from "@/components/scroll-to-top";
 import { SecurityGuard } from "@/components/security-guard";
 import { ErrorBoundary } from "@/components/error-boundary";
 
+// Auto-recover once when a new deployment invalidates an old hashed chunk URL
+function lazyWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (err: any) {
+      const msg = err?.message || "";
+      const isChunkError =
+        msg.includes("Failed to fetch dynamically imported module") ||
+        msg.includes("Importing a module script failed") ||
+        msg.includes("ChunkLoadError") ||
+        err?.name === "ChunkLoadError";
+      if (isChunkError && typeof window !== "undefined") {
+        try {
+          const lastReload = Number(sessionStorage.getItem("df_chunk_reload_ts") || "0");
+          if (Date.now() - lastReload > 15000) {
+            sessionStorage.setItem("df_chunk_reload_ts", String(Date.now()));
+            window.location.reload();
+            return new Promise<{ default: T }>(() => {});
+          }
+        } catch {
+          // Ignore sessionStorage errors
+        }
+      }
+      throw err;
+    }
+  });
+}
+
 // Lazy-loaded pages — each becomes its own chunk
-const Home = lazy(() => import("@/pages/home"));
-const Mentorship = lazy(() => import("@/pages/mentorship"));
-const Community = lazy(() => import("@/pages/community"));
-const FocusBatchPage = lazy(() => import("@/pages/focus-batch-page"));
-const AboutPage = lazy(() => import("@/pages/about-page"));
-const JoinUsPage = lazy(() => import("@/pages/join-us-page"));
-const ApprenticeshipPage = lazy(() => import("@/pages/apprenticeship-page"));
-const AINativeUX = lazy(() => import("@/pages/ai-native-ux"));
-const PrivacyPolicy = lazy(() => import("@/pages/privacy-policy"));
-const TermsOfService = lazy(() => import("@/pages/terms-of-service"));
-const NotFound = lazy(() => import("@/pages/not-found"));
+const Home = lazyWithRetry(() => import("@/pages/home"));
+const Mentorship = lazyWithRetry(() => import("@/pages/mentorship"));
+const Community = lazyWithRetry(() => import("@/pages/community"));
+const FocusBatchPage = lazyWithRetry(() => import("@/pages/focus-batch-page"));
+const AboutPage = lazyWithRetry(() => import("@/pages/about-page"));
+const JoinUsPage = lazyWithRetry(() => import("@/pages/join-us-page"));
+const ApprenticeshipPage = lazyWithRetry(() => import("@/pages/apprenticeship-page"));
+const AINativeUX = lazyWithRetry(() => import("@/pages/ai-native-ux"));
+const PrivacyPolicy = lazyWithRetry(() => import("@/pages/privacy-policy"));
+const TermsOfService = lazyWithRetry(() => import("@/pages/terms-of-service"));
+const NotFound = lazyWithRetry(() => import("@/pages/not-found"));
 
 // Admin pages
-const AdminLogin = lazy(() => import("@/pages/admin/admin-login"));
-const AdminLayout = lazy(() => import("@/pages/admin/admin-layout"));
-const AdminDashboard = lazy(() => import("@/pages/admin/admin-dashboard"));
-const AdminRanks = lazy(() => import("@/pages/admin/admin-ranks"));
-const AdminWorkshops = lazy(() => import("@/pages/admin/admin-workshops"));
-const AdminPrograms = lazy(() => import("@/pages/admin/admin-programs"));
-const AdminRegistrations = lazy(() => import("@/pages/admin/admin-registrations"));
-const AdminSubscribers = lazy(() => import("@/pages/admin/admin-subscribers"));
-const AdminExamQuestions = lazy(() => import("@/pages/admin/admin-exam-questions"));
-const AdminExamTests = lazy(() => import("@/pages/admin/admin-exam-tests"));
-const AdminPartBEvaluations = lazy(() => import("@/pages/admin/admin-part-b-evaluations"));
-const AdminUsers = lazy(() => import("@/pages/admin/admin-users"));
-const AdminStudyMaterials = lazy(() => import("@/pages/admin/admin-study-materials"));
-const AdminAssignments = lazy(() => import("@/pages/admin/admin-assignments"));
-const AdminClassNotes = lazy(() => import("@/pages/admin/admin-class-notes"));
-const AdminStaff = lazy(() => import("@/pages/admin/admin-staff"));
-const AdminMentorPlaceholder = lazy(() => import("@/pages/admin/admin-mentor-placeholder"));
-const AdminPrepTracker = lazy(() => import("@/pages/admin/admin-prep-tracker"));
-const AdminFinal15 = lazy(() => import("@/pages/admin/admin-final15"));
+const AdminLogin = lazyWithRetry(() => import("@/pages/admin/admin-login"));
+const AdminLayout = lazyWithRetry(() => import("@/pages/admin/admin-layout"));
+const AdminDashboard = lazyWithRetry(() => import("@/pages/admin/admin-dashboard"));
+const AdminRanks = lazyWithRetry(() => import("@/pages/admin/admin-ranks"));
+const AdminWorkshops = lazyWithRetry(() => import("@/pages/admin/admin-workshops"));
+const AdminPrograms = lazyWithRetry(() => import("@/pages/admin/admin-programs"));
+const AdminRegistrations = lazyWithRetry(() => import("@/pages/admin/admin-registrations"));
+const AdminSubscribers = lazyWithRetry(() => import("@/pages/admin/admin-subscribers"));
+const AdminExamQuestions = lazyWithRetry(() => import("@/pages/admin/admin-exam-questions"));
+const AdminExamTests = lazyWithRetry(() => import("@/pages/admin/admin-exam-tests"));
+const AdminPartBEvaluations = lazyWithRetry(() => import("@/pages/admin/admin-part-b-evaluations"));
+const AdminUsers = lazyWithRetry(() => import("@/pages/admin/admin-users"));
+const AdminStudyMaterials = lazyWithRetry(() => import("@/pages/admin/admin-study-materials"));
+const AdminAssignments = lazyWithRetry(() => import("@/pages/admin/admin-assignments"));
+const AdminClassNotes = lazyWithRetry(() => import("@/pages/admin/admin-class-notes"));
+const AdminStaff = lazyWithRetry(() => import("@/pages/admin/admin-staff"));
+const AdminMentorPlaceholder = lazyWithRetry(() => import("@/pages/admin/admin-mentor-placeholder"));
+const AdminPrepTracker = lazyWithRetry(() => import("@/pages/admin/admin-prep-tracker"));
+const AdminFinal15 = lazyWithRetry(() => import("@/pages/admin/admin-final15"));
 
 // Candidate Portal
-const PortalLogin = lazy(() => import("@/pages/portal/login"));
-const PortalDashboard = lazy(() => import("@/pages/portal/dashboard"));
-const PortalTestEngine = lazy(() => import("@/pages/portal/test-engine"));
-const PortalPrepTracker = lazy(() => import("@/pages/portal/prep-tracker"));
-const Final15Landing = lazy(() => import("@/pages/final15/Final15Landing"));
-const Final15Workspace = lazy(() => import("@/pages/final15/Final15Workspace"));
+const PortalLogin = lazyWithRetry(() => import("@/pages/portal/login"));
+const PortalDashboard = lazyWithRetry(() => import("@/pages/portal/dashboard"));
+const PortalTestEngine = lazyWithRetry(() => import("@/pages/portal/test-engine"));
+const PortalPrepTracker = lazyWithRetry(() => import("@/pages/portal/prep-tracker"));
+const Final15Landing = lazyWithRetry(() => import("@/pages/final15/Final15Landing"));
+const Final15Workspace = lazyWithRetry(() => import("@/pages/final15/Final15Workspace"));
 
 // Per-route wrapper — each page gets its own ErrorBoundary so one crash
 // doesn't bring down the entire app, just that single page.

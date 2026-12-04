@@ -334,3 +334,36 @@ $$;
 
 REVOKE ALL ON FUNCTION public.update_final15_stream(UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.update_final15_stream(UUID, TEXT) TO authenticated;
+
+-- Safe RPC for Focus Batch students to enrich their Final 15 plan with portal evaluation & mock evidence
+CREATE OR REPLACE FUNCTION public.update_final15_evaluation_evidence(
+  p_campaign_id UUID,
+  p_mock_evidence JSONB,
+  p_scores JSONB,
+  p_priorities JSONB,
+  p_roadmap_days JSONB
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  UPDATE public.final15_attempts
+  SET
+    mock_evidence = COALESCE(p_mock_evidence, mock_evidence),
+    scores = COALESCE(p_scores, scores),
+    priorities = COALESCE(p_priorities, priorities),
+    roadmap_days = COALESCE(p_roadmap_days, roadmap_days)
+  WHERE user_id = v_uid AND campaign_id = p_campaign_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_final15_evaluation_evidence(UUID, JSONB, JSONB, JSONB, JSONB) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.update_final15_evaluation_evidence(UUID, JSONB, JSONB, JSONB, JSONB) TO authenticated;

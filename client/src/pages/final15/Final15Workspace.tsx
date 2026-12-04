@@ -39,6 +39,7 @@ import {
   FileText,
   Flame,
   Loader2,
+  Lock,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -74,6 +75,9 @@ export default function Final15Workspace() {
 
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
+  const [candidateId, setCandidateId] = useState<string | null>(null);
+  const [isFocusBatch, setIsFocusBatch] = useState(false);
+  const [improvingWithEval, setImprovingWithEval] = useState(false);
   const [studentName, setStudentName] = useState("Candidate");
   const [campaign, setCampaign] = useState<any>(null);
   const [mockEvidence, setMockEvidence] = useState<MockEvidenceSummary | null>(null);
@@ -120,10 +124,12 @@ export default function Final15Workspace() {
         let resolvedFirst = "Candidate";
         const { data: cand } = await supabase
           .from("exam_candidates")
-          .select("id, name")
+          .select("id, name, access_level")
           .eq("auth_user_id", uid)
           .maybeSingle();
 
+        if (cand?.id) setCandidateId(cand.id);
+        setIsFocusBatch(cand?.access_level === "focus_batch");
         if (cand?.name) resolvedFirst = cand.name.split(" ")[0];
         else if (session.user.user_metadata?.full_name) {
           resolvedFirst = String(session.user.user_metadata.full_name).split(" ")[0];
@@ -441,6 +447,176 @@ export default function Final15Workspace() {
       toast({ title: "Could not update stream", description: err?.message, variant: "destructive" });
     } finally {
       setUpdatingStream(false);
+    }
+  };
+
+  // Focus Batch exclusive: pull live Part A & evaluated Part B rubric scores to re-personalize the plan
+  const handleImproveWithEvaluation = async () => {
+    if (!isFocusBatch || !userId || !campaign?.id || !attempt || !analysis || !candidateId) return;
+    setImprovingWithEval(true);
+    try {
+      const { data: attemptsData } = await supabase
+        .from("exam_attempts")
+        .select("id, score_part_a, total_part_a, score_part_b, total_score, status, exam_tests(title)")
+        .eq("candidate_id", candidateId)
+        .eq("status", "completed")
+        .limit(15);
+
+      const attemptIds = (attemptsData || []).map((a: any) => a.id).filter(Boolean);
+      const partAPercents = (attemptsData || [])
+        .map((a: any) => {
+          const s = Number(a.score_part_a);
+          const tot = Number(a.total_part_a);
+          if (!isNaN(s) && !isNaN(tot) && tot > 0) return Math.min(100, (s / tot) * 100);
+          return null;
+        })
+        .filter((n: number | null): n is number => n !== null);
+
+      let partBPercents: number[] = [];
+      let rubricAverages = {
+        problemUnderstanding: null as number | null,
+        conceptOriginality: null as number | null,
+        visualClarity: null as number | null,
+        feasibilityDetailing: null as number | null,
+        timeCompleteness: null as number | null,
+      };
+      const highlights: string[] = [];
+
+      if (attemptIds.length > 0) {
+        const { data: respData } = await supabase
+          .from("exam_responses")
+          .select("attempt_id, marks_awarded, rubric_marks, evaluator_feedback, exam_questions(part, pyq_tag)")
+          .in("attempt_id", attemptIds)
+          .limit(60);
+
+        const partBResponses = (respData || []).filter((r: any) => {
+          const q = Array.isArray(r.exam_questions) ? r.exam_questions[0] : r.exam_questions;
+          return q?.part === "B" && r.rubric_marks;
+        });
+        const sums = { critical_thinking: 0, ideation: 0, storytelling: 0, conceptualisation: 0, representation: 0 };
+        let rubricCount = 0;
+        let maxPerAxisSum = 0;
+
+        for (const r of partBResponses as any[]) {
+          const rub = r.rubric_marks || {};
+          if (Object.keys(rub).length === 0) continue;
+          rubricCount += 1;
+          sums.critical_thinking += parseFloat(rub.critical_thinking || 0) || 0;
+          sums.ideation += parseFloat(rub.ideation || 0) || 0;
+          sums.storytelling += parseFloat(rub.storytelling || 0) || 0;
+          sums.conceptualisation += parseFloat(rub.conceptualisation || 0) || 0;
+          sums.representation += parseFloat(rub.representation || 0) || 0;
+
+          const attObj = (attemptsData || []).find((a: any) => a.id === r.attempt_id) as any;
+          const testMeta = Array.isArray(attObj?.exam_tests) ? attObj.exam_tests[0] : attObj?.exam_tests;
+          const qMeta = Array.isArray(r.exam_questions) ? r.exam_questions[0] : r.exam_questions;
+          const tag = `${testMeta?.title || ""} ${qMeta?.pyq_tag || ""}`.toLowerCase();
+          const maxAxis = tag.includes("uceed") || tag.includes("b.des") || tag.includes("bdes") ? 10 : 4;
+          maxPerAxisSum += maxAxis;
+
+          if (r.marks_awarded != null) {
+            partBPercents.push(Math.min(100, (Number(r.marks_awarded) / (maxAxis * 5)) * 100));
+          }
+          if (r.evaluator_feedback && highlights.length < 3) {
+            highlights.push(String(r.evaluator_feedback).slice(0, 140));
+          }
+        }
+
+        if (rubricCount > 0 && maxPerAxisSum > 0) {
+          rubricAverages = {
+            problemUnderstanding: Math.min(100, Math.round((sums.critical_thinking / maxPerAxisSum) * 100)),
+            conceptOriginality: Math.min(100, Math.round((sums.ideation / maxPerAxisSum) * 100)),
+            visualClarity: Math.min(100, Math.round((sums.representation / maxPerAxisSum) * 100)),
+            feasibilityDetailing: Math.min(100, Math.round((sums.conceptualisation / maxPerAxisSum) * 100)),
+            timeCompleteness: Math.min(100, Math.round((sums.storytelling / maxPerAxisSum) * 100)),
+          };
+        }
+      }
+
+      if ((attemptsData?.length || 0) === 0 && partBPercents.length === 0) {
+        toast({
+          title: "No completed mock or evaluation data yet",
+          description: "Complete at least 1 mock test or Part B evaluation in the portal first to calibrate your plan.",
+        });
+        return;
+      }
+
+      const freshEvidence: MockEvidenceSummary = {
+        totalMockAttempts: attemptsData?.length || 0,
+        avgPartAPercent:
+          partAPercents.length > 0
+            ? Math.round(partAPercents.reduce((a, b) => a + b, 0) / partAPercents.length)
+            : null,
+        avgPartBPercent:
+          partBPercents.length > 0
+            ? Math.round(partBPercents.reduce((a, b) => a + b, 0) / partBPercents.length)
+            : null,
+        partBCount: partBPercents.length,
+        rubricAverages:
+          rubricAverages.problemUnderstanding !== null || rubricAverages.visualClarity !== null
+            ? rubricAverages
+            : null,
+        recentMentorHighlights: highlights,
+        lastSyncedAt: new Date().toISOString(),
+      };
+
+      const rebuilt = evaluateFinal15(attempt.answers || {}, {
+        displayName: analysis.personal.displayName,
+        mockEvidence: freshEvidence,
+        campaignStartDate: campaign.start_date,
+        campaignEndDate: campaign.end_date,
+      });
+
+      const updatedDays = trackerDays.map((existing) => {
+        if (existing.is_completed) return existing;
+        const fresh = rebuilt.schedule.find((d) => d.day_number === existing.day_number);
+        if (!fresh) return existing;
+        return {
+          ...existing,
+          tasks: fresh.tasks,
+          backup_task: fresh.backup_task,
+          expected_outcome: fresh.expected_outcome,
+          reflection_prompt: fresh.reflection_prompt,
+        };
+      });
+
+      for (const day of updatedDays) {
+        if (!day.is_completed) {
+          await supabase
+            .from("final15_tracker_days")
+            .update({
+              tasks: day.tasks,
+              backup_task: day.backup_task,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("user_id", userId)
+            .eq("campaign_id", campaign.id)
+            .eq("day_number", day.day_number);
+        }
+      }
+
+      await supabase.rpc("update_final15_evaluation_evidence", {
+        p_campaign_id: campaign.id,
+        p_mock_evidence: freshEvidence,
+        p_scores: rebuilt.skills,
+        p_priorities: rebuilt.priorities,
+        p_roadmap_days: rebuilt.schedule,
+      });
+
+      setMockEvidence(freshEvidence);
+      setAttempt({ ...attempt, mock_evidence: freshEvidence, scores: rebuilt.skills, priorities: rebuilt.priorities });
+      setAnalysis(rebuilt);
+      setReport(buildFallbackReport(rebuilt));
+      setTrackerDays(updatedDays);
+
+      toast({
+        title: "Plan calibrated with your evaluation data",
+        description: `Synced ${freshEvidence.totalMockAttempts} mock(s) and ${freshEvidence.partBCount} Part B evaluation(s). Upcoming tasks updated.`,
+      });
+    } catch (err: any) {
+      toast({ title: "Could not sync evaluation data", description: err?.message, variant: "destructive" });
+    } finally {
+      setImprovingWithEval(false);
     }
   };
 
@@ -845,6 +1021,59 @@ export default function Final15Workspace() {
               </div>
             </div>
 
+            {/* Focus Batch Exclusive: Improve Plan with Evaluation Data */}
+            <div className="bg-white border border-black/10 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold text-[#262626]">
+                    Calibrate with Portal Evaluations &amp; Mocks
+                  </span>
+                  <span
+                    className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
+                      isFocusBatch
+                        ? "bg-amber-100 text-amber-900 border border-amber-200"
+                        : "bg-slate-100 text-slate-600 border border-slate-200"
+                    }`}
+                  >
+                    {!isFocusBatch && <Lock className="w-2.5 h-2.5" />}
+                    Focus Batch Exclusive
+                  </span>
+                </div>
+                <p className="text-xs text-foreground/65 max-w-2xl">
+                  {isFocusBatch
+                    ? analysis.mockEvidence?.lastSyncedAt
+                      ? `Last synced ${analysis.mockEvidence.totalMockAttempts} mock(s) and ${analysis.mockEvidence.partBCount} Part B rubric evaluation(s). Re-sync anytime as new mentor evaluations arrive.`
+                      : "Pull your live Part A mock scores and 5-axis Part B mentor rubric evaluations to sharpen your upcoming daily briefs."
+                    : "Available for Focus Batch students with mentor-evaluated Part B rubrics and mock analytics."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!isFocusBatch || improvingWithEval}
+                onClick={handleImproveWithEvaluation}
+                className={`shrink-0 gap-1.5 text-xs font-bold ${
+                  isFocusBatch
+                    ? "bg-[#262626] hover:bg-black text-white"
+                    : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed hover:bg-slate-100"
+                }`}
+              >
+                {improvingWithEval ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Calibrating Plan...
+                  </>
+                ) : isFocusBatch ? (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Improve Plan with My Evaluation Data
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3.5 h-3.5" /> Improve Plan with My Evaluation Data
+                  </>
+                )}
+              </Button>
+            </div>
+
             {/* KPI Row */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white border border-black/10 rounded-2xl p-4">
@@ -1165,91 +1394,140 @@ export default function Final15Workspace() {
                     <p className="text-xs text-foreground/70">Criterion: {activeDay.backup_task.success_criterion}</p>
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
-                    {activeDay.tasks.map((t) => {
-                      const done = (activeDay.completed_task_ids || []).includes(t.id);
-                      const isExpanded = Boolean(expandedTaskIds[t.id]);
-                      return (
-                        <div
-                          key={t.id}
-                          className={`rounded-xl border transition-colors ${
-                            done ? "bg-emerald-50/70 border-emerald-200" : "bg-[#FAFAFA] border-black/10"
-                          }`}
-                        >
-                          <div className="flex items-start gap-3 p-3.5">
-                            <input
-                              type="checkbox"
-                              checked={done}
-                              onChange={(e) => {
-                                const prev = activeDay.completed_task_ids || [];
-                                const nextIds = e.target.checked
-                                  ? Array.from(new Set([...prev, t.id]))
-                                  : prev.filter((id) => id !== t.id);
-                                updateTrackerDay(activeDay.day_number, {
-                                  completed_task_ids: nextIds,
-                                  is_completed: nextIds.length >= activeDay.tasks.length,
-                                });
-                              }}
-                              className="mt-1 w-4 h-4 accent-primary cursor-pointer"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className={`text-sm font-bold ${done ? "line-through text-foreground/50" : "text-[#262626]"}`}>
-                                  {t.title}
-                                </span>
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <span className="text-xs font-semibold text-foreground/60 flex items-center gap-1">
-                                    <Clock className="w-3 h-3" /> {t.duration_minutes}m
+                  <div className="space-y-3">
+                    {(() => {
+                      const firstIncompleteId = activeDay.tasks.find(
+                        (task) => !(activeDay.completed_task_ids || []).includes(task.id)
+                      )?.id;
+                      return activeDay.tasks.map((t, tIdx) => {
+                        const done = (activeDay.completed_task_ids || []).includes(t.id);
+                        const isExpanded =
+                          expandedTaskIds[t.id] !== undefined
+                            ? expandedTaskIds[t.id]
+                            : t.id === firstIncompleteId;
+                        const stepBadge =
+                          t.step_label ||
+                          (t.kind === "maintenance"
+                            ? "Step 1 · Warm-Up"
+                            : t.kind === "primary"
+                            ? "Step 2 · Main Studio Brief"
+                            : t.kind === "secondary"
+                            ? "Step 3 · Support / Audit"
+                            : `Step ${tIdx + 1} · Wrap-Up`);
+                        return (
+                          <div
+                            key={t.id}
+                            className={`rounded-xl border transition-colors ${
+                              done
+                                ? "bg-emerald-50/70 border-emerald-200"
+                                : t.id === firstIncompleteId
+                                ? "bg-white border-primary/35 shadow-xs"
+                                : "bg-[#FAFAFA] border-black/10"
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 p-3.5 sm:p-4">
+                              <input
+                                type="checkbox"
+                                checked={done}
+                                onChange={(e) => {
+                                  const prev = activeDay.completed_task_ids || [];
+                                  const nextIds = e.target.checked
+                                    ? Array.from(new Set([...prev, t.id]))
+                                    : prev.filter((id) => id !== t.id);
+                                  updateTrackerDay(activeDay.day_number, {
+                                    completed_task_ids: nextIds,
+                                    is_completed: nextIds.length >= activeDay.tasks.length,
+                                  });
+                                }}
+                                className="mt-1 w-4 h-4 accent-primary cursor-pointer"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                  <span
+                                    className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                      t.kind === "primary"
+                                        ? "bg-primary/10 text-primary"
+                                        : t.kind === "maintenance"
+                                        ? "bg-blue-50 text-blue-700"
+                                        : t.kind === "secondary"
+                                        ? "bg-amber-50 text-amber-800"
+                                        : "bg-slate-100 text-slate-700"
+                                    }`}
+                                  >
+                                    {stepBadge}
                                   </span>
-                                  {(t.instructions?.length || t.question_bank_filter) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setExpandedTaskIds((prev) => ({ ...prev, [t.id]: !isExpanded }))}
-                                      className="text-xs font-bold text-primary flex items-center gap-0.5 hover:underline"
-                                    >
-                                      {isExpanded ? <>Hide <ChevronUp className="w-3.5 h-3.5" /></> : <>Steps <ChevronDown className="w-3.5 h-3.5" /></>}
-                                    </button>
-                                  )}
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="text-xs font-semibold text-foreground/60 flex items-center gap-1">
+                                      <Clock className="w-3 h-3" /> {t.duration_minutes}m
+                                    </span>
+                                    {(t.instructions?.length || t.question_bank_filter) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setExpandedTaskIds((prev) => ({ ...prev, [t.id]: !isExpanded }))}
+                                        className="text-xs font-bold text-primary flex items-center gap-0.5 hover:underline"
+                                      >
+                                        {isExpanded ? <>Hide guide <ChevronUp className="w-3.5 h-3.5" /></> : <>How to do this <ChevronDown className="w-3.5 h-3.5" /></>}
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                              <p className="text-xs text-foreground/65 mt-0.5">Success criterion: {t.success_criterion}</p>
+                                <p className={`text-sm font-bold leading-snug ${done ? "line-through text-foreground/50" : "text-[#262626]"}`}>
+                                  {t.title}
+                                </p>
+                                {t.why_this_matters && (
+                                  <p className="text-xs text-foreground/75 mt-1 leading-relaxed">
+                                    <strong className="text-[#262626]">Why this step:</strong> {t.why_this_matters}
+                                  </p>
+                                )}
+                                <p className="text-xs text-foreground/65 mt-1">
+                                  <strong className="text-emerald-700">Done when:</strong> {t.success_criterion}
+                                </p>
 
-                              {isExpanded && (
-                                <div className="mt-3 pt-3 border-t border-black/5 space-y-2.5 text-xs">
-                                  {t.instructions && t.instructions.length > 0 && (
-                                    <ol className="list-decimal pl-4 space-y-1 text-[#262626]">
-                                      {t.instructions.map((step, sIdx) => (
-                                        <li key={sIdx}>{step}</li>
-                                      ))}
-                                    </ol>
-                                  )}
-                                  {t.materials && t.materials.length > 0 && (
-                                    <div className="flex flex-wrap gap-1.5">
-                                      {t.materials.map((mat) => (
-                                        <span key={mat} className="bg-white border border-black/10 px-2 py-0.5 rounded-md text-[10px] font-semibold">
-                                          {mat}
+                                {isExpanded && (
+                                  <div className="mt-3 pt-3 border-t border-black/5 space-y-2.5 text-xs">
+                                    {t.instructions && t.instructions.length > 0 && (
+                                      <div className="space-y-1">
+                                        <p className="text-[11px] font-bold uppercase tracking-wider text-foreground/50">
+                                          Step-by-step instructions
+                                        </p>
+                                        <ol className="list-decimal pl-4 space-y-1 text-[#262626]">
+                                          {t.instructions.map((step, sIdx) => (
+                                            <li key={sIdx}>{step}</li>
+                                          ))}
+                                        </ol>
+                                      </div>
+                                    )}
+                                    {t.materials && t.materials.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-foreground/50 mr-1">
+                                          Keep ready:
                                         </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                  {t.question_bank_filter && (
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => launchQuestionBank(t.question_bank_filter)}
-                                      className="h-7 text-xs gap-1.5"
-                                    >
-                                      <BookOpen className="w-3 h-3" /> Practice Now in Question Bank
-                                    </Button>
-                                  )}
-                                </div>
-                              )}
+                                        {t.materials.map((mat) => (
+                                          <span key={mat} className="bg-white border border-black/10 px-2 py-0.5 rounded-md text-[10px] font-semibold">
+                                            {mat}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                    {t.question_bank_filter && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => launchQuestionBank(t.question_bank_filter)}
+                                        className="h-7 text-xs gap-1.5"
+                                      >
+                                        <BookOpen className="w-3 h-3" /> Practice Now in Question Bank
+                                      </Button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      });
+                    })()}
                   </div>
                 )}
 
@@ -1265,11 +1543,13 @@ export default function Final15Workspace() {
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="text-xs font-bold text-foreground/60 block mb-1">Mistake / Session Reflection</label>
+                    <label className="text-xs font-bold text-foreground/60 block mb-1">
+                      Mistake / Session Reflection
+                    </label>
                     <Input
                       value={activeDay.reflection || ""}
                       onChange={(e) => updateTrackerDay(activeDay.day_number, { reflection: e.target.value })}
-                      placeholder="1 mistake caught or takeaway from today..."
+                      placeholder={activeDay.reflection_prompt || "1 mistake caught or takeaway from today..."}
                       className="h-9 text-sm"
                     />
                   </div>
