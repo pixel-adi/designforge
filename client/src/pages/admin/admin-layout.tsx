@@ -84,26 +84,40 @@ const roleNavPermissions: Record<string, string[]> = {
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const [location, setLocation] = useLocation();
-  const [loading, setLoading] = useState(true);
-  const [role, setRole] = useState<string | null>(null);
+  const [role, setRole] = useState<string | null>(() => {
+    try {
+      const cached = sessionStorage.getItem("df_admin_role_cache_v1");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed?.role && Date.now() - Number(parsed.ts || 0) < 30 * 60 * 1000) {
+          return parsed.role;
+        }
+      }
+    } catch {
+      // ignore cache errors
+    }
+    return null;
+  });
+  const [loading, setLoading] = useState<boolean>(() => !role);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
 
     async function checkSessionAndRole() {
-      // Safety timeout: never hang more than 5 seconds in loading state
+      // Safety timeout: never hang more than 4 seconds in loading state
       const fallbackTimer = setTimeout(() => {
-        if (active && loading) {
-          console.warn("Admin auth check timed out — forcing load");
+        if (active) {
+          console.warn("Admin auth check timed out — redirecting to login");
           setLoading(false);
         }
-      }, 5000);
+      }, 4000);
 
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) {
           clearTimeout(fallbackTimer);
+          sessionStorage.removeItem("df_admin_role_cache_v1");
           setLocation("/admin");
           return;
         }
@@ -114,6 +128,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         // 1. Root admin domain fallback
         if (lowerEmail.endsWith("@designforge.co.in")) {
           clearTimeout(fallbackTimer);
+          try {
+            sessionStorage.setItem("df_admin_role_cache_v1", JSON.stringify({ role: "admin", ts: Date.now() }));
+          } catch {}
           if (active) {
             setRole("admin");
             setLoading(false);
@@ -131,26 +148,20 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         clearTimeout(fallbackTimer);
 
         if (error) {
-          // If RLS blocks the read (e.g. permission denied for is_admin),
-          // fall back to domain-based check before kicking the user
           console.error("staff_users lookup failed:", error.message);
-          if (lowerEmail.endsWith("@designforge.co.in")) {
-            if (active) {
-              setRole("admin");
-              setLoading(false);
-            }
-            return;
-          }
           throw error;
         }
 
         if (!staff) {
-          // If they aren't registered, log them out and redirect
+          sessionStorage.removeItem("df_admin_role_cache_v1");
           await supabase.auth.signOut();
           setLocation("/admin");
           return;
         }
 
+        try {
+          sessionStorage.setItem("df_admin_role_cache_v1", JSON.stringify({ role: staff.role, ts: Date.now() }));
+        } catch {}
         if (active) {
           setRole(staff.role);
           setLoading(false);
@@ -158,6 +169,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       } catch (err) {
         console.error("Auth check failed:", err);
         clearTimeout(fallbackTimer);
+        sessionStorage.removeItem("df_admin_role_cache_v1");
         if (active) {
           setLoading(false);
           setLocation("/admin");

@@ -11,6 +11,17 @@ if (!supabaseUrl || !supabaseAnonKey) {
 // Supabase calls will simply fail gracefully (caught by try/catch in components)
 export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co',
-  supabaseAnonKey || 'placeholder-key'
+  supabaseAnonKey || 'placeholder-key',
+  {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      // Prevent navigator.locks deadlocks across tabs / concurrent mounts that stall getSession()
+      lock: async <R>(_name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> => {
+        return await fn();
+      },
+    },
+  }
 );
 
