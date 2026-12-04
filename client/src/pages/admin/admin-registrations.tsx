@@ -64,7 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_cohort_leads_created_at ON public.cohort_leads (c
 CREATE INDEX IF NOT EXISTS idx_cohort_leads_email ON public.cohort_leads (email);`;
 
 export default function AdminRegistrations() {
-  const [activeTab, setActiveTab] = useState<"students" | "ai-native">("students");
+  const [activeTab, setActiveTab] = useState<"students" | "ai-native" | "final15">("students");
 
   // Student registrations state
   const [registrations, setRegistrations] = useState<any[]>([]);
@@ -82,24 +82,114 @@ export default function AdminRegistrations() {
   const [copiedSql, setCopiedSql] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
+  // Final 15 free / guest leads state
+  const [final15Leads, setFinal15Leads] = useState<any[]>([]);
+  const [loadingFinal15, setLoadingFinal15] = useState(true);
+  const [final15Search, setFinal15Search] = useState("");
+  const [final15TrackFilter, setFinal15TrackFilter] = useState("all");
+
   const { toast } = useToast();
 
   useEffect(() => {
     fetchRegistrations();
     fetchCohortLeads();
+    fetchFinal15Leads();
 
     const handleLeadAdded = () => {
       fetchCohortLeads();
+      fetchFinal15Leads();
     };
 
     window.addEventListener("df_lead_added", handleLeadAdded);
+    window.addEventListener("df_final15_lead_added", handleLeadAdded);
     window.addEventListener("storage", handleLeadAdded);
 
     return () => {
       window.removeEventListener("df_lead_added", handleLeadAdded);
+      window.removeEventListener("df_final15_lead_added", handleLeadAdded);
       window.removeEventListener("storage", handleLeadAdded);
     };
   }, []);
+
+  const fetchFinal15Leads = async () => {
+    setLoadingFinal15(true);
+    try {
+      const { data, error } = await supabase
+        .from("final15_free_leads")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      let dbRows: any[] = !error && data ? data.map((r: any) => ({ ...r, _is_local: false })) : [];
+      let localRows: any[] = [];
+      try {
+        const stored = JSON.parse(localStorage.getItem("df_final15_free_leads") || "[]");
+        localRows = stored.map((s: any, idx: number) => ({
+          ...s,
+          id: s.id || `local-f15-${idx}-${s.email}`,
+          _is_local: true,
+        }));
+      } catch {
+        // ignore storage errors
+      }
+
+      const seen = new Set(dbRows.map((d) => `${d.email}|${d.phone}`));
+      const uniqueLocal = localRows.filter((l) => !seen.has(`${l.email}|${l.phone}`));
+      setFinal15Leads([...dbRows, ...uniqueLocal]);
+    } catch {
+      setFinal15Leads([]);
+    } finally {
+      setLoadingFinal15(false);
+    }
+  };
+
+  const deleteFinal15Lead = async (lead: any) => {
+    if (!confirm(`Remove Final 15 lead for ${lead.name || lead.email}?`)) return;
+    if (!lead._is_local && lead.id) {
+      await supabase.from("final15_free_leads").delete().eq("id", lead.id);
+    }
+    if (lead._is_local) {
+      try {
+        const stored = JSON.parse(localStorage.getItem("df_final15_free_leads") || "[]");
+        localStorage.setItem(
+          "df_final15_free_leads",
+          JSON.stringify(stored.filter((s: any) => s.email !== lead.email || s.created_at !== lead.created_at))
+        );
+      } catch {
+        // ignore
+      }
+    }
+    setFinal15Leads((prev) => prev.filter((l) => l.id !== lead.id));
+    toast({ title: "Final 15 lead removed" });
+  };
+
+  const filteredFinal15Leads = final15Leads.filter((l) => {
+    const q = final15Search.toLowerCase();
+    const matchesSearch =
+      l.name?.toLowerCase().includes(q) ||
+      l.email?.toLowerCase().includes(q) ||
+      l.phone?.includes(final15Search) ||
+      l.stream?.toLowerCase().includes(q);
+    const matchesTrack = final15TrackFilter === "all" || l.track === final15TrackFilter;
+    return matchesSearch && matchesTrack;
+  });
+
+  const exportFinal15CSV = () => {
+    const csvContent =
+      "data:text/csv;charset=utf-8," +
+      "Name,Email,Phone,Track,Stream,UTM Source,UTM Campaign,Date\n" +
+      filteredFinal15Leads
+        .map(
+          (l) =>
+            `"${l.name || ""}","${l.email || ""}","${l.phone || ""}","${l.track || ""}","${l.stream || ""}","${l.utm_source || ""}","${l.utm_campaign || ""}","${l.created_at ? new Date(l.created_at).toISOString() : ""}"`
+        )
+        .join("\n");
+    const link = document.createElement("a");
+    link.setAttribute("href", encodeURI(csvContent));
+    link.setAttribute("download", `final15-free-leads-${new Date().toISOString().split("T")[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const fetchRegistrations = async () => {
     try {
@@ -361,14 +451,26 @@ export default function AdminRegistrations() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={activeTab === "students" ? fetchRegistrations : fetchCohortLeads}
+            onClick={
+              activeTab === "students"
+                ? fetchRegistrations
+                : activeTab === "ai-native"
+                ? fetchCohortLeads
+                : fetchFinal15Leads
+            }
             title="Refresh Data"
             className="flex items-center justify-center w-9 h-9 border border-[#262626]/10 hover:bg-gray-100 rounded-lg text-[#262626]/70 transition-colors"
           >
-            <RefreshCw className={`w-4 h-4 ${loadingLeads ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loadingLeads || loadingFinal15 ? 'animate-spin' : ''}`} />
           </button>
           <button
-            onClick={activeTab === "students" ? exportCSV : exportLeadsCSV}
+            onClick={
+              activeTab === "students"
+                ? exportCSV
+                : activeTab === "ai-native"
+                ? exportLeadsCSV
+                : exportFinal15CSV
+            }
             className="flex items-center gap-2 px-4 h-9 bg-[#262626] text-white rounded-lg text-sm font-medium hover:bg-[#262626]/90 transition-colors"
           >
             <Download className="w-4 h-4" /> Export CSV
@@ -408,6 +510,22 @@ export default function AdminRegistrations() {
             activeTab === "ai-native" ? "bg-primary text-white" : "bg-primary/10 text-primary/50"
           }`}>
             {cohortLeads.length}
+          </span>
+        </button>
+        <button
+          onClick={() => setActiveTab("final15")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
+            activeTab === "final15"
+              ? "bg-white text-[#262626] shadow-sm border border-[#262626]/5"
+              : "text-[#262626]/50 hover:text-[#262626]/70"
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          Final 15 Free Leads
+          <span className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+            activeTab === "final15" ? "bg-emerald-600 text-white" : "bg-emerald-600/10 text-emerald-700"
+          }`}>
+            {final15Leads.length}
           </span>
         </button>
       </div>
@@ -740,6 +858,103 @@ export default function AdminRegistrations() {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── TAB: Final 15 Free Leads ─── */}
+      {activeTab === "final15" && (
+        <div className="bg-white rounded-xl border border-[#262626]/5 overflow-hidden flex flex-col h-[calc(100vh-280px)]">
+          <div className="p-4 border-b border-[#262626]/5 flex flex-wrap gap-4 items-center bg-gray-50/50">
+            <div className="flex items-center gap-2 flex-1 min-w-[200px] bg-white rounded-md border border-input px-3 h-9">
+              <Search className="w-4 h-4 text-[#262626]/40" />
+              <input
+                type="text"
+                placeholder="Search names, emails, phones, streams..."
+                value={final15Search}
+                onChange={(e) => setFinal15Search(e.target.value)}
+                className="flex-1 bg-transparent border-none focus:outline-none text-sm"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              {["all", "B.Des", "M.Des"].map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setFinal15TrackFilter(t)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    final15TrackFilter === t
+                      ? "bg-[#262626] text-white"
+                      : "bg-white border border-[#262626]/10 text-[#262626]/60 hover:bg-gray-50"
+                  }`}
+                >
+                  {t === "all" ? "All Tracks" : t}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-auto flex-1">
+            <table className="w-full text-sm text-left">
+              <thead className="text-[#262626]/50 font-medium sticky top-0 bg-white shadow-sm ring-1 ring-[#262626]/5 z-10">
+                <tr>
+                  <th className="p-4">Student</th>
+                  <th className="p-4">Contact</th>
+                  <th className="p-4">Track &amp; Stream</th>
+                  <th className="p-4">Campaign / Source</th>
+                  <th className="p-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#262626]/5">
+                {filteredFinal15Leads.map((lead) => (
+                  <tr key={lead.id} className="hover:bg-gray-50/50 transition-colors group">
+                    <td className="p-4">
+                      <div className="font-medium text-[#262626]">{lead.name}</div>
+                      <div className="text-xs text-[#262626]/40 mt-0.5">
+                        {lead.created_at
+                          ? new Date(lead.created_at).toLocaleString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            })
+                          : "—"}
+                      </div>
+                    </td>
+                    <td className="p-4 text-xs space-y-0.5">
+                      <div className="text-[#262626]/80 font-medium">{lead.phone}</div>
+                      <div className="text-[#262626]/60">{lead.email}</div>
+                    </td>
+                    <td className="p-4 text-xs">
+                      <span className="inline-flex px-2 py-0.5 rounded-full font-bold bg-primary/10 text-primary mr-1.5">
+                        {lead.track}
+                      </span>
+                      <span className="text-[#262626]/70">{lead.stream || "—"}</span>
+                    </td>
+                    <td className="p-4 text-xs text-[#262626]/60">
+                      {lead.utm_source ? `${lead.utm_source}${lead.utm_campaign ? ` · ${lead.utm_campaign}` : ""}` : lead.source || "/final15"}
+                    </td>
+                    <td className="p-4 text-right">
+                      <button
+                        onClick={() => deleteFinal15Lead(lead)}
+                        title="Remove Lead"
+                        className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {filteredFinal15Leads.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="p-12 text-center text-[#262626]/40">
+                      {final15Search || final15TrackFilter !== "all"
+                        ? "No Final 15 leads matching your filters"
+                        : "No Final 15 free leads captured yet"}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

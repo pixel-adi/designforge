@@ -1,5 +1,6 @@
 import { Navbar } from "@/components/navbar";
 import { Hero } from "@/components/hero";
+import { Final15Section } from "@/components/final15-section";
 import { PainSection } from "@/components/pain-section";
 import { DifferenceSection } from "@/components/difference-section";
 import { MentorshipTracks } from "@/components/mentorship-tracks";
@@ -21,6 +22,7 @@ export default function Home() {
       <Navbar />
       <main className="flex-1 relative z-10">
         <Hero />
+        <Final15Section />
         <PainSection />
         <DifferenceSection />
         <MentorshipTracks />

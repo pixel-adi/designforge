@@ -367,3 +367,36 @@ $$;
 
 REVOKE ALL ON FUNCTION public.update_final15_evaluation_evidence(UUID, JSONB, JSONB, JSONB, JSONB) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.update_final15_evaluation_evidence(UUID, JSONB, JSONB, JSONB, JSONB) TO authenticated;
+
+-- Free / Guest user leads captured from /final15 before portal login
+CREATE TABLE IF NOT EXISTS public.final15_free_leads (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  track TEXT NOT NULL DEFAULT 'B.Des',
+  stream TEXT DEFAULT 'Open / Exploring multiple',
+  utm_source TEXT,
+  utm_campaign TEXT,
+  source TEXT DEFAULT '/final15',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.final15_free_leads ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public insert final15_free_leads" ON public.final15_free_leads;
+CREATE POLICY "Allow public insert final15_free_leads"
+ON public.final15_free_leads FOR INSERT TO anon, authenticated
+WITH CHECK (length(trim(name)) > 0 AND length(trim(phone)) > 0);
+
+DROP POLICY IF EXISTS "Admin select final15_free_leads" ON public.final15_free_leads;
+CREATE POLICY "Admin select final15_free_leads"
+ON public.final15_free_leads FOR SELECT TO authenticated
+USING (private.is_admin());
+
+DROP POLICY IF EXISTS "Admin delete final15_free_leads" ON public.final15_free_leads;
+CREATE POLICY "Admin delete final15_free_leads"
+ON public.final15_free_leads FOR DELETE TO authenticated
+USING (private.is_admin());
+
+CREATE INDEX IF NOT EXISTS idx_final15_free_leads_created_at ON public.final15_free_leads (created_at DESC);

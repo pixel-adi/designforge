@@ -13,24 +13,29 @@ import logoImg from "@assets/DF_BLACK_RED_1773094379878.png";
 import { useState, useEffect } from "react";
 import { RegistrationSheet } from "@/components/registration-sheet";
 import { CohortLeadModal } from "@/components/cohort-lead-modal";
+import { Final15PromoModal } from "@/components/final15-promo-modal";
 
 export function Navbar() {
   const [location] = useLocation();
   const [isOpen, setIsOpen] = useState(false);
   const [isRegOpen, setIsRegOpen] = useState(false);
   const [isCohortModalOpen, setIsCohortModalOpen] = useState(false);
+  const [isFinal15ModalOpen, setIsFinal15ModalOpen] = useState(false);
 
-  // Auto-open cohort modal on first landing (once per session)
+  // Auto-open Final 15 promo modal on first landing on main website (once per session)
   useEffect(() => {
-    const hasSeenModal = sessionStorage.getItem("df_cohort_modal_seen");
-    if (!hasSeenModal) {
+    if (location.startsWith("/final15") || location.startsWith("/portal") || location.startsWith("/admin")) {
+      return;
+    }
+    const hasSeenF15 = sessionStorage.getItem("df_final15_modal_seen");
+    if (!hasSeenF15) {
       const timer = setTimeout(() => {
-        setIsCohortModalOpen(true);
-        sessionStorage.setItem("df_cohort_modal_seen", "1");
-      }, 2500); // Wait 2.5s after page load
+        setIsFinal15ModalOpen(true);
+        sessionStorage.setItem("df_final15_modal_seen", "1");
+      }, 2200);
       return () => clearTimeout(timer);
     }
-  }, []);
+  }, [location]);
 
   return (
     <div className="sticky top-0 z-40 w-full flex flex-col">
@@ -45,6 +50,7 @@ export function Navbar() {
       </div>
       <RegistrationSheet open={isRegOpen} onOpenChange={setIsRegOpen} defaultProgram="Focus Batch" />
       <CohortLeadModal open={isCohortModalOpen} onOpenChange={setIsCohortModalOpen} />
+      <Final15PromoModal open={isFinal15ModalOpen} onOpenChange={setIsFinal15ModalOpen} />
       <header className="w-full bg-background/95 backdrop-blur-xl border-b border-black/[0.03] transition-all duration-300">
         <div className="container mx-auto px-4 sm:px-6 lg:px-10 h-20 md:h-24 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -58,6 +64,12 @@ export function Navbar() {
             <Link href="/mentorship" className={`text-xs xl:text-sm font-medium transition-colors tracking-wide whitespace-nowrap ${location === '/mentorship' ? 'text-primary' : 'text-foreground/70 hover:text-primary'}`}>Mentorship</Link>
             <Link href="/apprenticeship" className={`text-xs xl:text-sm font-medium transition-colors tracking-wide whitespace-nowrap ${location === '/apprenticeship' ? 'text-primary' : 'text-foreground/70 hover:text-primary'}`}>Apprenticeship</Link>
             <Link href="/focus-batch" className={`text-xs xl:text-sm font-medium transition-colors tracking-wide whitespace-nowrap ${location === '/focus-batch' ? 'text-primary' : 'text-foreground/70 hover:text-primary'}`}>Focus Batch</Link>
+            <Link href="/final15" className={`text-xs xl:text-sm font-semibold transition-colors tracking-wide whitespace-nowrap relative inline-flex items-center gap-1.5 ${location === '/final15' ? 'text-primary' : 'text-foreground/80 hover:text-primary'}`}>
+              Final 15
+              <span className="text-[9px] font-extrabold uppercase bg-primary text-white px-1.5 py-0.5 rounded-full leading-none">
+                Free
+              </span>
+            </Link>
             <Link href="/courses/ai-native-ux" className={`text-xs xl:text-sm font-medium transition-colors tracking-wide whitespace-nowrap relative inline-flex items-center gap-1.5 ${location === '/courses/ai-native-ux' ? 'text-primary' : 'text-foreground/70 hover:text-primary'}`}>
               AI-Native UX
               <span className="relative flex h-2 w-2">
@@ -96,6 +108,10 @@ export function Navbar() {
                     <Link href="/mentorship" onClick={() => setIsOpen(false)} className={`text-lg font-medium transition-colors ${location === '/mentorship' ? 'text-primary' : 'text-foreground hover:text-primary'}`}>Mentorship</Link>
                     <Link href="/apprenticeship" onClick={() => setIsOpen(false)} className={`text-lg font-medium transition-colors ${location === '/apprenticeship' ? 'text-primary' : 'text-foreground hover:text-primary'}`}>Apprenticeship</Link>
                     <Link href="/focus-batch" onClick={() => setIsOpen(false)} className={`text-lg font-medium transition-colors ${location === '/focus-batch' ? 'text-primary' : 'text-foreground hover:text-primary'}`}>Focus Batch</Link>
+                    <Link href="/final15" onClick={() => setIsOpen(false)} className={`text-lg font-semibold transition-colors inline-flex items-center gap-2 ${location === '/final15' ? 'text-primary' : 'text-foreground hover:text-primary'}`}>
+                      Final 15
+                      <span className="text-[10px] font-extrabold uppercase bg-primary text-white px-2 py-0.5 rounded-full leading-none">Free</span>
+                    </Link>
                     <Link href="/courses/ai-native-ux" onClick={() => setIsOpen(false)} className={`text-lg font-medium transition-colors relative inline-flex items-center gap-2 ${location === '/courses/ai-native-ux' ? 'text-primary' : 'text-foreground hover:text-primary'}`}>
                       AI-Native UX
                       <span className="relative flex h-2 w-2">

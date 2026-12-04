@@ -75,6 +75,7 @@ export default function Final15Workspace() {
 
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
+  const [isGuestMode, setIsGuestMode] = useState(false);
   const [candidateId, setCandidateId] = useState<string | null>(null);
   const [isFocusBatch, setIsFocusBatch] = useState(false);
   const [improvingWithEval, setImprovingWithEval] = useState(false);
@@ -114,7 +115,71 @@ export default function Final15Workspace() {
           data: { session },
         } = await supabase.auth.getSession();
         if (!session?.user) {
-          setLocation("/portal/login?next=/student/final15");
+          const guestRaw = localStorage.getItem("df_final15_guest_profile_v1");
+          if (!guestRaw) {
+            setLocation("/final15");
+            return;
+          }
+          const guest = JSON.parse(guestRaw);
+          const guestFirst = String(guest?.name || "Candidate").trim().split(/\s+/)[0];
+          if (!active) return;
+          setIsGuestMode(true);
+          setStudentName(guestFirst);
+
+          const { data: camp } = await supabase
+            .from("final15_campaigns")
+            .select("*")
+            .eq("is_active", true)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+          const activeCamp = camp || {
+            id: "guest-nid-dec-2026",
+            slug: "nid-dec-2026",
+            title: "Designforge Final 15 — NID DAT Prelims",
+            start_date: "2026-12-05",
+            end_date: "2026-12-19",
+          };
+          setCampaign(activeCamp);
+
+          const savedGuestAttemptRaw = localStorage.getItem("df_final15_guest_attempt_v1");
+          const savedGuestDaysRaw = localStorage.getItem("df_final15_guest_tracker_v1");
+          if (savedGuestAttemptRaw && active) {
+            const parsedAttempt = JSON.parse(savedGuestAttemptRaw);
+            setAttempt(parsedAttempt);
+            const rebuilt = evaluateFinal15(parsedAttempt.answers || {}, {
+              displayName: guestFirst,
+              campaignStartDate: activeCamp.start_date,
+              campaignEndDate: activeCamp.end_date,
+            });
+            setAnalysis(rebuilt);
+            setReport(parsedAttempt.ai_report || buildFallbackReport(rebuilt));
+            if (savedGuestDaysRaw) {
+              const days = JSON.parse(savedGuestDaysRaw);
+              setTrackerDays(days);
+              const firstIncomplete = days.find((d: any) => !d.is_completed);
+              if (firstIncomplete) setSelectedDayNum(firstIncomplete.day_number);
+            }
+            setLoading(false);
+            return;
+          }
+
+          const draftRaw = localStorage.getItem("df_final15_guest_draft_v1");
+          if (draftRaw && active) {
+            const draft = JSON.parse(draftRaw);
+            setAnswers(draft.answers || {});
+            setStepIdx(draft.current_step || 0);
+            setHasDraftToResume(true);
+          } else {
+            setAnswers({
+              A00: guestFirst,
+              A01: guest?.track === "M.Des" ? "M.Des" : "B.Des",
+              A01b: guest?.stream || "Open / Exploring multiple",
+            });
+            setShowQuestionnaire(true);
+          }
+          setLoading(false);
           return;
         }
         const uid = session.user.id;
@@ -252,7 +317,19 @@ export default function Final15Workspace() {
   }, [setLocation, toast]);
 
   const persistDraft = async (nextAnswers: Record<string, string>, nextStep: number) => {
-    if (!userId || !campaign?.id || attempt) return;
+    if (attempt) return;
+    if (isGuestMode) {
+      try {
+        localStorage.setItem(
+          "df_final15_guest_draft_v1",
+          JSON.stringify({ current_step: nextStep, answers: nextAnswers, updated_at: new Date().toISOString() })
+        );
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+    if (!userId || !campaign?.id) return;
     await supabase.from("final15_drafts").upsert(
       {
         user_id: userId,
@@ -290,7 +367,7 @@ export default function Final15Workspace() {
   };
 
   const handleSubmitDiagnostic = async () => {
-    if (!userId || !campaign?.id) return;
+    if ((!userId && !isGuestMode) || !campaign?.id) return;
     if (!answers["A01"]) {
       toast({ title: "Select Exam Track", description: "Please choose B.Des or M.Des (Question A01) before submitting.", variant: "destructive" });
       setReviewMode(false);
@@ -337,6 +414,42 @@ export default function Final15Workspace() {
       }
 
       setProcessingStage("Saving your 15-day tracker & unlocking downloads...");
+      if (isGuestMode) {
+        const guestAttempt = {
+          id: `guest-${Date.now()}`,
+          track: computed.track,
+          answers,
+          ai_report: finalReport,
+          submitted_at: new Date().toISOString(),
+        };
+        const guestDays: TrackerRow[] = computed.schedule.map((d) => ({
+          ...d,
+          actual_minutes: 0,
+          completed_task_ids: [],
+          is_completed: false,
+          use_backup_mode: false,
+          reflection: "",
+        }));
+        localStorage.setItem("df_final15_guest_attempt_v1", JSON.stringify(guestAttempt));
+        localStorage.setItem("df_final15_guest_tracker_v1", JSON.stringify(guestDays));
+        localStorage.removeItem("df_final15_guest_draft_v1");
+
+        setAttempt(guestAttempt);
+        setAnalysis(computed);
+        setStudentName(computed.personal.displayName);
+        setReport(finalReport);
+        setTrackerDays(guestDays);
+        setShowQuestionnaire(false);
+        setHasDraftToResume(false);
+        setActiveTab("overview");
+
+        toast({
+          title: `Welcome, ${computed.personal.displayName}!`,
+          description: "Your personalised readiness report and 15-day tracker are ready.",
+        });
+        return;
+      }
+
       const idempotencyKey = `${userId}-${campaign.id}-${Date.now()}`;
       const { error: rpcErr } = await supabase.rpc("submit_final15_attempt", {
         p_campaign_id: campaign.id,
@@ -393,7 +506,7 @@ export default function Final15Workspace() {
 
   // Re-personalise unfinished days when user updates their Target Stream
   const handleChangeStream = async (newStream: string) => {
-    if (!userId || !campaign?.id || !attempt || !analysis) return;
+    if ((!userId && !isGuestMode) || !campaign?.id || !attempt || !analysis) return;
     setUpdatingStream(true);
     try {
       const updatedAnswers = { ...(attempt.answers || {}), A01b: newStream };
@@ -415,6 +528,20 @@ export default function Final15Workspace() {
           expected_outcome: fresh.expected_outcome,
         };
       });
+
+      if (isGuestMode) {
+        const updatedGuestAttempt = { ...attempt, answers: updatedAnswers };
+        localStorage.setItem("df_final15_guest_attempt_v1", JSON.stringify(updatedGuestAttempt));
+        localStorage.setItem("df_final15_guest_tracker_v1", JSON.stringify(updatedDays));
+        setAttempt(updatedGuestAttempt);
+        setAnalysis(rebuilt);
+        setTrackerDays(updatedDays);
+        toast({
+          title: `Plan adapted for ${newStream}`,
+          description: "Upcoming unfinished days have been updated while preserving your completed progress.",
+        });
+        return;
+      }
 
       for (const day of updatedDays) {
         if (!day.is_completed) {
@@ -621,8 +748,19 @@ export default function Final15Workspace() {
   };
 
   const updateTrackerDay = async (dayNum: number, patch: Partial<TrackerRow>) => {
-    if (!userId || !campaign?.id) return;
-    setTrackerDays((prev) => prev.map((d) => (d.day_number === dayNum ? { ...d, ...patch } : d)));
+    if ((!userId && !isGuestMode) || !campaign?.id) return;
+    setTrackerDays((prev) => {
+      const next = prev.map((d) => (d.day_number === dayNum ? { ...d, ...patch } : d));
+      if (isGuestMode) {
+        try {
+          localStorage.setItem("df_final15_guest_tracker_v1", JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return next;
+    });
+    if (isGuestMode) return;
     await supabase
       .from("final15_tracker_days")
       .update({ ...patch, updated_at: new Date().toISOString() })
@@ -941,6 +1079,23 @@ export default function Final15Workspace() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {isGuestMode && (
+          <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="space-y-0.5 text-xs text-amber-950">
+              <p className="font-bold">Guest Mode Active · Saved in This Browser</p>
+              <p className="text-amber-900/80">
+                Sign in to the Designforge Student Portal anytime to sync across devices and unlock Exam Tracker 2027, Mock Tests &amp; Question Bank.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => setLocation("/portal/login?next=/student/final15")}
+              className="text-xs font-bold bg-[#262626] hover:bg-black text-white shrink-0"
+            >
+              Sign In to Student Portal
+            </Button>
+          </div>
+        )}
         {showWorkspaceTour && (
           <div className="bg-blue-50/90 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="space-y-1 text-xs text-blue-950">
