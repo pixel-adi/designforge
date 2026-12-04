@@ -44,17 +44,40 @@ export interface StrengthItem {
   maintenanceExercise: ExerciseRecord;
 }
 
+export interface PersonalityArchetype {
+  id: string;
+  title: string;
+  tagline: string;
+  superpower: string;
+  watchOut: string;
+  fifteenDayEdge: string;
+}
+
+export interface StreamStrategy {
+  stream: string;
+  groupLabel: string;
+  focusCue: string;
+  boosts: Partial<Record<SkillKey, number>>;
+  dailyBriefs: string[];
+}
+
 export interface PersonalAdjustments {
+  displayName: string;
+  stream: string;
+  streamFocusCue: string;
   weekdayMinutes: number;
   weekendMinutes: number;
   backupMinutes: number;
   gentleLoad: boolean;
+  circumstance: string | null;
   obstacleTitle: string;
   obstacleStrategy: string;
   ifThenPlan: string;
+  recoveryTool: string;
   unresolvedLogistics: string | null;
   learningPreference: string;
   studentGoal: string;
+  practiceEvidence: string;
 }
 
 export interface TrackerTask {
@@ -64,8 +87,10 @@ export interface TrackerTask {
   title: string;
   duration_minutes: number;
   success_criterion: string;
+  instructions?: string[];
+  materials?: string[];
   exercise_id?: string;
-  question_bank_filter?: { exam?: string; part?: string; level?: string };
+  question_bank_filter?: { exam?: string; part?: string; level?: string; stream?: string };
 }
 
 export interface PlannedDay {
@@ -82,6 +107,7 @@ export interface PlannedDay {
     success_criterion: string;
   };
   expected_outcome: string;
+  focus_note?: string;
 }
 
 export interface MockEvidenceSummary {
@@ -93,9 +119,11 @@ export interface MockEvidenceSummary {
 
 export interface DeterministicAnalysis {
   track: TrackType;
+  stream: string;
   scoringVersion: string;
   readinessBand: "Strong Foundation" | "Steady Progress" | "Targeted Focus Needed";
   overallIndex: number | null;
+  personality: PersonalityArchetype;
   skills: Record<SkillKey, SkillStanding>;
   strengths: StrengthItem[];
   priorities: PriorityGap[];
@@ -107,6 +135,13 @@ export interface DeterministicAnalysis {
 
 export interface Final15Report {
   headline: string;
+  personality: {
+    archetype_title: string;
+    personal_note: string;
+    superpower: string;
+    watch_out: string;
+    motivating_edge: string;
+  };
   where_you_stand: {
     summary: string;
     key_signals: string[];
@@ -138,6 +173,7 @@ export interface Final15Report {
     focus: string;
     target: string;
   }>;
+  daily_focus_notes?: string[];
   confidence_readiness: {
     difficult_question_rule: string;
     time_pressure_rule: string;
@@ -156,6 +192,225 @@ const ALL_SKILLS: SkillKey[] = [
   "execution",
   "review",
 ];
+
+const STREAM_BRIEFS = {
+  product: [
+    "One-handed commuter bottle grip & spill-proof cap",
+    "Foldable street-vendor rain shelter & crate latch",
+    "Elderly pill-organizer with tactile day-night cues",
+    "Compact railway-berth shoe & bottle cradle",
+    "Low-strain garden pruning shear for arthritic hands",
+    "Clip-on bicycle tiffin carrier with zero-tilt lock",
+    "Quiet hostel desk lamp with cord & pen dock",
+    "Tool-free flat-pack cardboard study stool",
+    "Blind-friendly spice jar lid with tactile dosing",
+    "Monsoon umbrella drip-catcher for metro entry",
+    "Modular school-bag weight distributor for stairs",
+    "Hospital IV-stand tray for patient personal items",
+    "One-step solar lantern handle & hanging hook",
+    "Dust-sealed chalk & duster dock for rural boards",
+    "Quick-check stationery kit & form proportion warm-up",
+  ],
+  visual: [
+    "6-frame silent storyboard: missed last bus in rain",
+    "Hospital corridor bilingual wayfinding icon system",
+    "Street-food paper sleeve with zero-ink fold lock",
+    "Low-eye-level bazaar tea-stall interaction scene",
+    "3-panel poster: plastic micro-sorting for kids",
+    "Before/after comic strip: noisy library etiquette",
+    "Expressive gesture study: potter & apprentice",
+    "Museum tactile map legend for first-time visitors",
+    "Animated character turnaround: tired night-shift guard",
+    "Visual recipe card for zero-literacy cooking cue",
+    "Metro platform crowd-flow floor graphic system",
+    "6-frame continuity check: lost key found by pet",
+    "Festival craft exhibition entrance banner & totem",
+    "High-contrast emergency exit pictogram sequence",
+    "Loose 15-min gesture & line-weight confidence warm-up",
+  ],
+  systems: [
+    "OPD hospital queue bottleneck & token handoff",
+    "Campus wet-umbrella & locker congestion flow",
+    "Digital-plus-physical bus pass for senior citizens",
+    "Hostel laundry booking & missed-pickup conflict",
+    "Rural clinic cold-chain box status indicator",
+    "Civic waste-picker sorting station touchpoints",
+    "Accessible ATM screen + tactile keypad pairing",
+    "Flood-alert community noticeboard & siren cue",
+    "Library silent-zone vs group-study spatial zoning",
+    "Metro last-mile e-rickshaw boarding queue map",
+    "Low-vision grocery aisle price & allergen tag",
+    "School mid-day meal serving & tray return loop",
+    "Timed 3-stage service diagram: lost luggage desk",
+    "Cross-check stakeholder trade-off & visual flow",
+    "Calm systems checklist & exam-day readiness",
+  ],
+  craft: [
+    "Terracotta evaporative desk cooler with drip tray",
+    "Handloom weaver ergonomic shuttle & yarn holder",
+    "Zero-glue bamboo & cotton exhibition partition",
+    "Natural-dye sample swatch book for blind buyers",
+    "Modular cane & brass lamp joinery detail",
+    "Stackable ceramic pickle jar with wooden spoon rest",
+    "Upcycled denim apron with tool-weight pockets",
+    "Weatherproof clay signage for botanical garden",
+    "Convertible handwoven travel mat & cushion wrap",
+    "Artisan pottery wheel splash-guard & clay scoop",
+    "Craft-fair display rack fitting in one backpack",
+    "Tactile textile care label using woven symbols",
+    "Repairable ceramic kettle handle with cork grip",
+    "Material property recall: clay, bamboo, brass, coir",
+    "Quick material sketch & calm final-day check",
+  ],
+  general: [
+    "Redesign a school drinking-water point for queues",
+    "6-frame story: unexpected power cut during dinner",
+    "One-handed lunchbox latch for standing commuters",
+    "Low-viewpoint railway platform bench interaction",
+    "3-view study table organiser from single sheet",
+    "Visual instructions for assembling a camp stool",
+    "Bus-stop shelter seating for elderly & toddlers",
+    "Rainproof backpack cover with quick-deploy strap",
+    "Hospital waiting-area quiet activity kit for kids",
+    "Ergonomic watering can for balcony planters",
+    "3-stage recycling bin cue for mixed food courts",
+    "Portable sketchbook clip & ink-bottle holder",
+    "Timed full-sheet synthesis: hero + cutaway + use",
+    "Blind error-repair reattempt on a past weak brief",
+    "Light 15-min line-weight warm-up & kit checklist",
+  ],
+};
+
+export function getStreamStrategy(streamRaw?: string): StreamStrategy {
+  const stream = (streamRaw || "").trim() || "Open / Exploring multiple";
+  const lower = stream.toLowerCase();
+
+  if (lower.includes("product") || lower.includes("furniture") || lower.includes("transportation") || lower.includes("toy")) {
+    return {
+      stream,
+      groupLabel: "3D Form, Ergonomics & Mechanism",
+      focusCue: `Prioritise exploded views, hand-scale ergonomics, and physical joinery tailored to ${stream}.`,
+      boosts: { visual: 1.25, ideation: 1.2, decode: 1.1 },
+      dailyBriefs: STREAM_BRIEFS.product,
+    };
+  }
+  if (lower.includes("communication") || lower.includes("animation") || lower.includes("graphic") || lower.includes("film")) {
+    return {
+      stream,
+      groupLabel: "Visual Narrative & Hierarchy",
+      focusCue: `Prioritise 3-second visual hierarchy, expressive human gestures, and sequential clarity for ${stream}.`,
+      boosts: { communication: 1.25, visual: 1.2, ideation: 1.15 },
+      dailyBriefs: STREAM_BRIEFS.visual,
+    };
+  }
+  if (lower.includes("interaction") || lower.includes("information") || lower.includes("universal")) {
+    return {
+      stream,
+      groupLabel: "Systems, Flows & Accessibility",
+      focusCue: `Prioritise stakeholder logic, accessible touchpoints, and clear process diagrams for ${stream}.`,
+      boosts: { decode: 1.25, communication: 1.2, reasoning: 1.1 },
+      dailyBriefs: STREAM_BRIEFS.systems,
+    };
+  }
+  if (lower.includes("ceramic") || lower.includes("textile") || lower.includes("exhibition")) {
+    return {
+      stream,
+      groupLabel: "Materiality, Tactile Form & Space",
+      focusCue: `Prioritise material honesty, craft joinery, and tactile user interaction for ${stream}.`,
+      boosts: { awareness: 1.2, visual: 1.2, communication: 1.1 },
+      dailyBriefs: STREAM_BRIEFS.craft,
+    };
+  }
+  return {
+    stream,
+    groupLabel: "Balanced Design Foundation",
+    focusCue: "Balance constraint decoding, diverse ideation, crisp 3/4 sketches, and timed completion.",
+    boosts: {},
+    dailyBriefs: STREAM_BRIEFS.general,
+  };
+}
+
+function computePersonalityArchetype(
+  displayName: string,
+  stream: string,
+  skills: Record<SkillKey, SkillStanding>,
+  answers: Record<string, string>,
+  priorities: PriorityGap[]
+): PersonalityArchetype {
+  const name = displayName || "You";
+  const topPriority = priorities[0]?.skillName.toLowerCase() || "execution";
+
+  const decodeScore = skills.decode.score ?? 50;
+  const reasonScore = skills.reasoning.score ?? 50;
+  const visualScore = skills.visual.score ?? 50;
+  const commScore = skills.communication.score ?? 50;
+  const ideaScore = skills.ideation.score ?? 50;
+  const reviewScore = skills.review.score ?? 50;
+
+  if (answers["A12"] === "Drawing or shading" || answers["A09"] === "Only a hero sketch, few proof details") {
+    return {
+      id: "careful-craftsperson",
+      title: "The Careful Craftsperson",
+      tagline: `${name}, you care deeply about getting details right—now let speed catch up with your craft.`,
+      superpower: "Strong visual intent and attention to form quality when time permits.",
+      watchOut: "Polishing the primary sketch too early can squeeze annotations and secondary proof views.",
+      fifteenDayEdge: `Lock your concept by minute 7 and protect the final 2 minutes for labels in ${stream}.`,
+    };
+  }
+
+  if (decodeScore >= 58 && reasonScore >= 58 && (visualScore < 55 || commScore < 55)) {
+    return {
+      id: "systems-architect",
+      title: "The Systems Architect",
+      tagline: `${name}, you read briefs sharply and spot logic fast—your edge is turning thinking into quick visuals.`,
+      superpower: "Structured problem decoding and analytical clarity under pressure.",
+      watchOut: "Ideas can stay in notes or prose longer than examiners want to read.",
+      fifteenDayEdge: `Convert every insight into 1 hero view + 2 mechanism callouts, especially for ${topPriority}.`,
+    };
+  }
+
+  if (visualScore >= 58 || commScore >= 58) {
+    return {
+      id: "visual-storyteller",
+      title: "The Visual Storyteller",
+      tagline: `${name}, your sheets naturally carry visual energy—pair that fluency with tight constraint discipline.`,
+      superpower: "Expressive drawing communication and intuitive visual framing.",
+      watchOut: "Jumping straight into sketching can occasionally skip an unstated brief constraint.",
+      fifteenDayEdge: `Spend 60 seconds boxing mandatory deliverables first, then let your drawing speed shine.`,
+    };
+  }
+
+  if (ideaScore >= 58 || answers["A07"] === "Many ideas but weak feasibility") {
+    return {
+      id: "rapid-divergent",
+      title: "The Rapid Divergent",
+      tagline: `${name}, ideas flow easily for you—your 15-day win comes from crisp selection and physical proof.`,
+      superpower: "Quick lateral thinking without getting stuck on the first obvious concept.",
+      watchOut: "Choosing between ideas or proving how the mechanism physically works can eat clock time.",
+      fifteenDayEdge: `Use a 90-second feasibility filter before committing to your final ${stream} sheet.`,
+    };
+  }
+
+  if (reviewScore >= 60 || answers["A15"] === "I review and resume") {
+    return {
+      id: "resilient-adapter",
+      title: "The Resilient Adapter",
+      tagline: `${name}, your steady recovery habit is a real advantage—channel it into timed mock sharpness.`,
+      superpower: "Consistent reflection after setbacks without spiralling into avoidance.",
+      watchOut: "Staying comfortable in untimed practice can hide late-stage pacing pressure.",
+      fifteenDayEdge: `Push timed 20-minute drills early so calm habits hold at real exam speed.`,
+    };
+  }
+
+  return {
+    id: "balanced-explorer",
+    title: "The Balanced Explorer",
+    tagline: `${name}, you have a grounded base across skills—focused repetition on two levers will lift your whole paper.`,
+    superpower: "Even baseline across aptitude and studio thinking with no single blind panic.",
+    watchOut: "Spreading time across too many generic topics dilutes score gains in the final 15 days.",
+    fifteenDayEdge: `Channel 70% of your blocks into ${priorities[0]?.skillName || "Priority 1"} and ${priorities[1]?.skillName || "Priority 2"}.`,
+  };
+}
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -185,6 +440,7 @@ function formatISODate(d: Date): string {
 export function evaluateFinal15(
   answers: Record<string, string>,
   options?: {
+    displayName?: string;
     mockEvidence?: MockEvidenceSummary | null;
     todayDate?: string; // YYYY-MM-DD
     campaignStartDate?: string;
@@ -192,6 +448,8 @@ export function evaluateFinal15(
   }
 ): DeterministicAnalysis {
   const track: TrackType = answers["A01"] === "M.Des" ? "M.Des" : "B.Des";
+  const displayName = (answers["A00"] || options?.displayName || "Candidate").trim().split(/\s+/)[0];
+  const streamStrategy = getStreamStrategy(answers["A01b"]);
 
   // 1. Collect rule observations per skill
   const acc: Record<
@@ -238,15 +496,12 @@ export function evaluateFinal15(
     }
   }
 
-  // Optional mock-test corroboration (never overwrites self-report blindly, adds signal)
+  // Optional mock-test corroboration (read-only)
   const mockEv = options?.mockEvidence || null;
   if (mockEv && mockEv.totalMockAttempts > 0) {
     if (mockEv.avgPartAPercent !== null) {
       const delta = mockEv.avgPartAPercent >= 75 ? 1.2 : mockEv.avgPartAPercent >= 55 ? 0.3 : -1.2;
-      const reason =
-        delta > 0
-          ? `Portal Part A mocks average ${Math.round(mockEv.avgPartAPercent)}%`
-          : `Portal Part A mocks average ${Math.round(mockEv.avgPartAPercent)}%`;
+      const reason = `Portal Part A mocks average ${Math.round(mockEv.avgPartAPercent)}%`;
       acc.reasoning.weightedSum += delta * 0.7;
       acc.reasoning.weightSum += 0.7;
       if (delta > 0) {
@@ -347,21 +602,31 @@ export function evaluateFinal15(
 
   const obstacleKey = answers["A17"] && FINAL15_CONSTRAINTS[answers["A17"]] ? answers["A17"] : "Nothing predictable";
   const [obstacleTitle, obstacleStrategy, ifThenPlan] = FINAL15_CONSTRAINTS[obstacleKey];
+  const circumstance =
+    answers["A16"] && answers["A16"] !== "None currently" && answers["A16"] !== "Prefer not to say"
+      ? answers["A16"]
+      : null;
 
   const personal: PersonalAdjustments = {
+    displayName,
+    stream: streamStrategy.stream,
+    streamFocusCue: streamStrategy.focusCue,
     weekdayMinutes,
     weekendMinutes,
     backupMinutes,
     gentleLoad,
+    circumstance,
     obstacleTitle,
     obstacleStrategy,
     ifThenPlan,
+    recoveryTool: answers["A19"] || "A small achievable task",
     unresolvedLogistics:
       answers["A31"] && answers["A31"] !== "All essentials handled" && answers["A31"] !== "Prefer not to say"
         ? answers["A31"]
         : null,
     learningPreference: answers["A20"] || "Solving then feedback",
     studentGoal: (answers["A21"] || "").trim(),
+    practiceEvidence: (answers["A22"] || "").trim(),
   };
 
   // 4. Identify Strengths
@@ -380,7 +645,7 @@ export function evaluateFinal15(
       maintenanceExercise: selectExerciseForSkill(s, track, "maintenance"),
     }));
 
-  // 5. Priority Selection (Top 2 gaps)
+  // 5. Priority Selection (Top 2 gaps, weighted by track + stream)
   const trackRelevance: Record<SkillKey, number> =
     track === "B.Des"
       ? { decode: 1.05, ideation: 1.1, visual: 1.2, communication: 1.1, reasoning: 1.05, awareness: 0.9, execution: 1.15, review: 1.0 }
@@ -410,7 +675,10 @@ export function evaluateFinal15(
     const corroboration = st.confidence === "well_supported" ? 1.15 : st.confidence === "contradictory" ? 1.05 : 0.95;
     const feasibility = weekdayMinutes <= 45 && s === "visual" ? 0.9 : 1.05;
     const floor = safetyFloorBoost[s] ?? 1.0;
-    const needScore = Math.round(baseNeed * trackRelevance[s] * shortTermImprovability[s] * corroboration * feasibility * floor * 10) / 10;
+    const streamBoost = streamStrategy.boosts[s] ?? 1.0;
+    const needScore =
+      Math.round(baseNeed * trackRelevance[s] * streamBoost * shortTermImprovability[s] * corroboration * feasibility * floor * 10) /
+      10;
     return { skill: s, needScore, st };
   })
     .filter((c) => c.st.negativeReasons.length > 0 || (c.st.score !== null && c.st.score < 58))
@@ -440,7 +708,10 @@ export function evaluateFinal15(
     };
   });
 
-  // 6. Build Adaptive 15-Day Plan
+  // 6. Personality Archetype
+  const personality = computePersonalityArchetype(displayName, streamStrategy.stream, skills, answers, priorities);
+
+  // 7. Build Non-Repetitive Adaptive 15-Day Plan
   const startStr = options?.campaignStartDate || "2026-12-05";
   const endStr = options?.campaignEndDate || "2026-12-19";
   const todayStr = options?.todayDate || startStr;
@@ -457,6 +728,22 @@ export function evaluateFinal15(
   const maintSkill: SkillKey = strengths[0]?.skill || (track === "B.Des" ? "visual" : "communication");
   const maintEx = selectExerciseForSkill(maintSkill, track, "maintenance");
   const reviewEx = selectExerciseForSkill("review", track, "corrective");
+  const qbStream = streamStrategy.stream !== "Open / Exploring multiple" ? streamStrategy.stream : undefined;
+
+  const maintVariants = [
+    "8-min perspective & contour warm-up",
+    "10-min human scale & posture check",
+    "3-second sheet hierarchy squint audit",
+    "8-item Part A rapid pattern sprint",
+    "5-card material & joinery recall",
+  ];
+  const reviewVariants = [
+    "Log 1 recurring mistake & blind reattempt",
+    "Audit unfinished annotations from today's sheet",
+    "48-hour spaced recall on missed items",
+    "Compare today's layout against a Best Sketch",
+    "Timed 5-min self-critique using 5-axis rubric",
+  ];
 
   const schedule: PlannedDay[] = [];
   for (let dayNum = 1; dayNum <= 15; dayNum++) {
@@ -475,6 +762,7 @@ export function evaluateFinal15(
     const isCheckpoint = dayNum === 5 || dayNum === 10 || dayNum === 13;
     const primaryTarget = dayNum % 2 === 1 ? p1 : p2;
     const secondaryTarget = dayNum % 2 === 1 ? p2 : p1;
+    const dayBrief = streamStrategy.dailyBriefs[(dayNum - 1) % streamStrategy.dailyBriefs.length];
 
     const primaryDuration = Math.max(20, Math.round(budget * 0.45));
     const secondaryDuration = Math.max(15, Math.round(budget * 0.25));
@@ -488,9 +776,11 @@ export function evaluateFinal15(
               id: `d${dayNum}-t1`,
               kind: "maintenance",
               skill: maintSkill,
-              title: "Light 15-min confidence warm-up (no heavy new mocks)",
+              title: `${dayBrief} (light 15-min confidence warm-up)`,
               duration_minutes: 15,
               success_criterion: "Loose, confident lines without fatigue",
+              instructions: ["Draw at comfortable pace—no heavy shading or new timed mocks today."],
+              materials: ["A4 sheet", "Fineliner"],
             },
             {
               id: `d${dayNum}-t2`,
@@ -501,6 +791,8 @@ export function evaluateFinal15(
                 : "Verify admit card, stationery kit, ID & travel route",
               duration_minutes: 15,
               success_criterion: "Exam bag packed and route confirmed before evening",
+              instructions: ["Pack extra fineliners, pencils, eraser, admit card, and valid photo ID."],
+              materials: ["Admit card", "Exam kit"],
             },
           ]
         : [
@@ -508,29 +800,43 @@ export function evaluateFinal15(
               id: `d${dayNum}-t1`,
               kind: "primary",
               skill: primaryTarget.skill,
-              title: primaryTarget.exercise.title,
+              title: `${primaryTarget.exercise.title}: ${dayBrief}`,
               duration_minutes: primaryDuration,
               success_criterion: primaryTarget.exercise.success_criterion,
+              instructions: primaryTarget.exercise.instructions,
+              materials: primaryTarget.exercise.materials,
               exercise_id: primaryTarget.exercise.exercise_id,
-              question_bank_filter: primaryTarget.exercise.question_bank_filter,
+              question_bank_filter: {
+                part: primaryTarget.skill === "reasoning" || primaryTarget.skill === "awareness" ? "A" : "B",
+                level: track,
+                stream: qbStream,
+              },
             },
             {
               id: `d${dayNum}-t2`,
               kind: "secondary",
               skill: secondaryTarget.skill,
-              title: secondaryTarget.exercise.title,
+              title: `Day ${dayNum} ${secondaryTarget.skillName}: ${secondaryTarget.exercise.title}`,
               duration_minutes: secondaryDuration,
               success_criterion: secondaryTarget.exercise.success_criterion,
+              instructions: secondaryTarget.exercise.instructions,
+              materials: secondaryTarget.exercise.materials,
               exercise_id: secondaryTarget.exercise.exercise_id,
-              question_bank_filter: secondaryTarget.exercise.question_bank_filter,
+              question_bank_filter: {
+                part: secondaryTarget.skill === "reasoning" || secondaryTarget.skill === "awareness" ? "A" : "B",
+                level: track,
+                stream: qbStream,
+              },
             },
             {
               id: `d${dayNum}-t3`,
               kind: "maintenance",
               skill: maintSkill,
-              title: maintEx.title,
+              title: maintVariants[(dayNum - 1) % maintVariants.length],
               duration_minutes: maintDuration,
               success_criterion: maintEx.success_criterion,
+              instructions: maintEx.instructions,
+              materials: maintEx.materials,
               exercise_id: maintEx.exercise_id,
             },
             {
@@ -539,9 +845,11 @@ export function evaluateFinal15(
               skill: "review",
               title: isCheckpoint
                 ? `Day ${dayNum} Checkpoint: ${reviewEx.title}`
-                : `Quick Error Log & 48h Recall Check`,
+                : reviewVariants[(dayNum - 1) % reviewVariants.length],
               duration_minutes: reviewDuration,
               success_criterion: "Log 1 recurring mistake and re-test without notes",
+              instructions: reviewEx.instructions,
+              materials: reviewEx.materials,
               exercise_id: reviewEx.exercise_id,
             },
           ];
@@ -555,22 +863,24 @@ export function evaluateFinal15(
       planned_minutes: tasks.reduce((sum, t) => sum + t.duration_minutes, 0),
       tasks,
       backup_task: {
-        title: FINAL15_ACTIONS[primaryTarget.skill].mini,
+        title: `${FINAL15_ACTIONS[primaryTarget.skill].mini} (${dayBrief})`,
         duration_minutes: backupMinutes,
         success_criterion: "Complete minimum viable block without skipping the day",
       },
       expected_outcome:
         dayNum === 15
           ? "Rested, calm, and logistically ready for NID DAT Prelims."
-          : `Sharper ${primaryTarget.skillName.toLowerCase()} with verified completion check.`,
+          : `Sharper ${primaryTarget.skillName.toLowerCase()} applied to ${dayBrief.toLowerCase()}.`,
     });
   }
 
   return {
     track,
+    stream: streamStrategy.stream,
     scoringVersion: "v3",
     readinessBand,
     overallIndex,
+    personality,
     skills,
     strengths,
     priorities,
@@ -582,6 +892,7 @@ export function evaluateFinal15(
 }
 
 export function buildFallbackReport(analysis: DeterministicAnalysis): Final15Report {
+  const name = analysis.personal.displayName || "Candidate";
   const contradictions = ALL_SKILLS.filter((s) => analysis.skills[s].confidence === "contradictory").map(
     (s) => `${analysis.skills[s].name}: mixed positive and gap signals`
   );
@@ -590,9 +901,18 @@ export function buildFallbackReport(analysis: DeterministicAnalysis): Final15Rep
   );
 
   return {
-    headline: `${analysis.track} Final 15 Readiness: ${analysis.readinessBand}`,
+    headline: `${name}'s ${analysis.track} (${analysis.stream}) Final 15 Plan: ${analysis.readinessBand}`,
+    personality: {
+      archetype_title: analysis.personality.title,
+      personal_note: analysis.personal.studentGoal
+        ? `${analysis.personality.tagline} Your target—"${analysis.personal.studentGoal}"—anchors the next 15 days.`
+        : analysis.personality.tagline,
+      superpower: analysis.personality.superpower,
+      watch_out: analysis.personality.watchOut,
+      motivating_edge: analysis.personality.fifteenDayEdge,
+    },
     where_you_stand: {
-      summary: `Your ${analysis.track} profile focuses on ${analysis.priorities[0]?.skillName} and ${analysis.priorities[1]?.skillName} across ${analysis.personal.weekdayMinutes} min weekdays and ${analysis.personal.weekendMinutes} min weekends.`,
+      summary: `${name}, your ${analysis.track} (${analysis.stream}) profile focuses on ${analysis.priorities[0]?.skillName} and ${analysis.priorities[1]?.skillName} across ${analysis.personal.weekdayMinutes} min weekdays and ${analysis.personal.weekendMinutes} min weekends.${analysis.personal.circumstance ? ` Scheduled around ${analysis.personal.circumstance.toLowerCase()} with a ${analysis.personal.backupMinutes}-min backup block.` : ""}`,
       key_signals: analysis.priorities.map((p) => `${p.skillName}: ${p.reason}`),
       contradictions,
       to_verify: toVerify,
@@ -606,8 +926,8 @@ export function buildFallbackReport(analysis: DeterministicAnalysis): Final15Rep
           }))
         : [
             {
-              skill: "Commitment & Awareness",
-              why_it_works: "You have mapped your time budget and constraints honestly.",
+              skill: "Commitment & Self-Awareness",
+              why_it_works: "You have mapped your real time budget and constraints honestly.",
               keep_doing: "Protect your daily slot and log one error after each set.",
             },
           ],
@@ -627,16 +947,17 @@ export function buildFallbackReport(analysis: DeterministicAnalysis): Final15Rep
       review_cue: p.exercise.review_method,
     })),
     plan_highlights: [
-      { phase: "Days 1–3", focus: "Diagnose & Correct", target: `Start ${analysis.priorities[0]?.skillName} drills` },
+      { phase: "Days 1–3", focus: "Diagnose & Correct", target: `Start ${analysis.priorities[0]?.skillName} for ${analysis.stream}` },
       { phase: "Days 4–7", focus: "Skill Build", target: `Alternate ${analysis.priorities[0]?.skillName} & ${analysis.priorities[1]?.skillName}` },
       { phase: "Days 8–10", focus: "Timed Integration", target: "Combine Part A speed with complete Part B sheets" },
       { phase: "Days 11–13", focus: "Mock Rehearsal", target: "Full-length pacing + blind error repair" },
       { phase: "Days 14–15", focus: "Calm Consolidation", target: "Light warm-ups, logistics & rest" },
     ],
+    daily_focus_notes: analysis.schedule.map((d) => d.expected_outcome),
     confidence_readiness: {
       difficult_question_rule: "If stuck at minute 4, box what you know, skip cleanly, and return with 10 minutes left.",
       time_pressure_rule: "Lock concept by minute 7 and stop shading 2 minutes early to finish labels.",
-      recovery_cue: analysis.personal.ifThenPlan,
+      recovery_cue: `${analysis.personal.ifThenPlan} (${analysis.personal.recoveryTool})`,
       exam_day_checklist: [
         "Printed admit card & valid photo ID",
         "Fineliners, 2B/HB pencils, eraser, sharpener & ruler",

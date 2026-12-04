@@ -11,15 +11,29 @@ const REPORT_SCHEMA = {
   additionalProperties: false,
   required: [
     "headline",
+    "personality",
     "where_you_stand",
     "whats_working",
     "whats_not_working",
     "immediate_steps",
     "plan_highlights",
+    "daily_focus_notes",
     "confidence_readiness",
   ],
   properties: {
     headline: { type: "string" },
+    personality: {
+      type: "object",
+      additionalProperties: false,
+      required: ["archetype_title", "personal_note", "superpower", "watch_out", "motivating_edge"],
+      properties: {
+        archetype_title: { type: "string" },
+        personal_note: { type: "string" },
+        superpower: { type: "string" },
+        watch_out: { type: "string" },
+        motivating_edge: { type: "string" },
+      },
+    },
     where_you_stand: {
       type: "object",
       additionalProperties: false,
@@ -88,6 +102,10 @@ const REPORT_SCHEMA = {
         },
       },
     },
+    daily_focus_notes: {
+      type: "array",
+      items: { type: "string" },
+    },
     confidence_readiness: {
       type: "object",
       additionalProperties: false,
@@ -154,11 +172,14 @@ serve(async (req) => {
       });
     }
 
-    // Strip any potential PII; send only verified deterministic findings + non-identifying goal/evidence
     const sanitizedPromptPayload = {
+      displayName: findings.personal?.displayName || "Candidate",
       track: findings.track,
+      stream: findings.stream || findings.personal?.stream,
+      streamFocusCue: findings.personal?.streamFocusCue,
       readinessBand: findings.readinessBand,
       overallIndex: findings.overallIndex,
+      personality: findings.personality,
       skills: findings.skills,
       strengths: findings.strengths,
       priorities: findings.priorities,
@@ -167,20 +188,26 @@ serve(async (req) => {
         weekendMinutes: findings.personal?.weekendMinutes,
         backupMinutes: findings.personal?.backupMinutes,
         gentleLoad: findings.personal?.gentleLoad,
+        circumstance: findings.personal?.circumstance,
         obstacleTitle: findings.personal?.obstacleTitle,
         ifThenPlan: findings.personal?.ifThenPlan,
+        recoveryTool: findings.personal?.recoveryTool,
+        learningPreference: findings.personal?.learningPreference,
         unresolvedLogistics: findings.personal?.unresolvedLogistics,
         studentGoal: findings.personal?.studentGoal,
+        practiceEvidence: findings.personal?.practiceEvidence,
       },
       mockEvidence: findings.mockEvidence,
       daysAvailable: findings.daysAvailable,
+      scheduleBriefs: (findings.schedule || []).map((d: any) => `Day ${d.day_number}: ${d.tasks?.[0]?.title || ""}`),
     };
 
-    const systemPrompt = `You are a calm, expert NID DAT Prelims mentor (B.Des & M.Des) transforming verified diagnostic scores into a crisp, visual-first, encouraging yet realistic 15-day action brief.
+    const systemPrompt = `You are a calm, deeply observant NID DAT Prelims studio mentor (B.Des & M.Des) speaking directly to the student by first name (${sanitizedPromptPayload.displayName}).
 RULES:
-- NEVER invent numerical scores, predict NID selection probability, diagnose psychological conditions, or shame the student.
-- Keep every bullet and field punchy, scannable, and concise (under 18 words per bullet) so the UI and PDF stay visual rather than text-heavy.
-- Never end recommendations with vague advice like "practise more" or "improve creativity". Always reference concrete exercises, time limits, and completion criteria from the provided findings.
+- Address ${sanitizedPromptPayload.displayName} warmly and personally, honoring their target stream (${sanitizedPromptPayload.stream}), goal, and real schedule context without ever shaming them or diagnosing clinical conditions.
+- NEVER invent numerical scores, predict NID rank or selection probability, or mention "AI" or "OpenAI".
+- Keep every insight crisp, visual-ready, and non-repetitive (no generic boilerplate like "practise more" or repeated daily templates).
+- 'daily_focus_notes' MUST have exactly 15 distinct, motivating 1-line cues (one per day, matching 'scheduleBriefs') that tie their target stream (${sanitizedPromptPayload.stream}) and personality archetype to that day's practice.
 - Respect unmeasured skills as "not yet measured" rather than weaknesses.`;
 
     const openaiRes = await fetch("https://api.openai.com/v1/responses", {
@@ -195,7 +222,7 @@ RULES:
           { role: "system", content: systemPrompt },
           {
             role: "user",
-            content: `Transform these verified Final 15 diagnostic findings into the structured 6-section visual report:\n${JSON.stringify(sanitizedPromptPayload)}`,
+            content: `Transform these verified Final 15 diagnostic findings into the structured visual report:\n${JSON.stringify(sanitizedPromptPayload)}`,
           },
         ],
         text: {

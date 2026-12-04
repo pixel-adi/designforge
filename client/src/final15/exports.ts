@@ -43,11 +43,28 @@ export function exportFinal15ReportPdf(params: {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9.5);
   doc.setTextColor(220, 220, 220);
-  doc.text(`${analysis.track} Readiness Brief  ·  ${studentName || "Candidate"}  ·  Generated ${dateLabel} (${analysis.scoringVersion})`, 14, 21);
+  doc.text(`${analysis.track} · ${analysis.stream}  ·  Prepared for ${studentName || analysis.personal.displayName}  ·  ${dateLabel} (${analysis.scoringVersion})`, 14, 21);
   doc.text(report.headline, 14, 28);
 
+  // Designer Personality Archetype Banner
+  let y = 40;
+  if (report.personality) {
+    doc.setFillColor(255, 247, 237);
+    doc.setDrawColor(253, 186, 116);
+    doc.roundedRect(14, y, pageWidth - 28, 17, 2, 2, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(154, 52, 18);
+    doc.text(`Design Personality: ${report.personality.archetype_title}`, 18, y + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(68, 64, 60);
+    const pNote = doc.splitTextToSize(`${report.personality.personal_note} Edge: ${report.personality.motivating_edge}`, pageWidth - 36);
+    doc.text(pNote.slice(0, 2), 18, y + 11.5);
+    y += 22;
+  }
+
   // KPI Tiles Row
-  let y = 42;
   const tileW = (pageWidth - 28 - 9) / 4;
   const kpis = [
     { label: "READINESS", value: analysis.readinessBand, color: [239, 68, 68] as [number, number, number] },

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,15 +35,20 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Compass,
   Download,
   FileSpreadsheet,
   FileText,
   Flame,
   Loader2,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Target,
+  UserCheck,
 } from "lucide-react";
 
 type WorkspaceTab = "overview" | "analysis" | "activities" | "tracker" | "downloads";
@@ -59,12 +64,14 @@ interface TrackerRow extends PlannedDay {
 }
 
 const STEP_GROUPS = [
-  { id: "context", title: "Preparation Context & Time", domains: ["Track", "Time", "Preparation"] },
+  { id: "context", title: "About You, Stream & Time", domains: ["Track", "Time", "Preparation"] },
   { id: "skills", title: "Core Design Skills", domains: ["Skill"] },
   { id: "execution", title: "Execution, Learning & Evidence", domains: ["Execution", "Learning", "Evidence"] },
   { id: "branch", title: "Track-Specific Questions", domains: ["Branch"] },
-  { id: "personal", title: "Confidence & Circumstances", domains: ["Confidence", "Personal", "Goals", "Preferences", "Safety"] },
+  { id: "personal", title: "Confidence & Personal Context", domains: ["Confidence", "Personal", "Goals", "Preferences", "Safety"] },
 ];
+
+const STREAM_CHOICES = FINAL15_QUESTIONS.find((q) => q.id === "A01b")?.options || [];
 
 export default function Final15Workspace() {
   const [, setLocation] = useLocation();
@@ -83,6 +90,8 @@ export default function Final15Workspace() {
   const [trackerDays, setTrackerDays] = useState<TrackerRow[]>([]);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
   const [selectedDayNum, setSelectedDayNum] = useState<number>(1);
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
+  const [updatingStream, setUpdatingStream] = useState(false);
 
   // Questionnaire / Draft state
   const [hasDraftToResume, setHasDraftToResume] = useState(false);
@@ -109,17 +118,18 @@ export default function Final15Workspace() {
         if (!active) return;
         setUserId(uid);
 
-        // Fetch student display name & optional mock evidence (read-only)
+        let resolvedFirst = "Candidate";
         const { data: cand } = await supabase
           .from("exam_candidates")
           .select("id, name")
           .eq("auth_user_id", uid)
           .maybeSingle();
 
-        if (cand?.name) setStudentName(cand.name.split(" ")[0]);
+        if (cand?.name) resolvedFirst = cand.name.split(" ")[0];
         else if (session.user.user_metadata?.full_name) {
-          setStudentName(String(session.user.user_metadata.full_name).split(" ")[0]);
+          resolvedFirst = String(session.user.user_metadata.full_name).split(" ")[0];
         }
+        setStudentName(resolvedFirst);
 
         if (cand?.id) {
           const { data: mockAttempts } = await supabase
@@ -145,7 +155,6 @@ export default function Final15Workspace() {
           }
         }
 
-        // Load active campaign
         const { data: camp } = await supabase
           .from("final15_campaigns")
           .select("*")
@@ -160,7 +169,6 @@ export default function Final15Workspace() {
         }
         setCampaign(camp);
 
-        // Check if student already submitted for this campaign
         const { data: existingAttempt } = await supabase
           .from("final15_attempts")
           .select("*")
@@ -171,12 +179,19 @@ export default function Final15Workspace() {
         if (existingAttempt && active) {
           setAttempt(existingAttempt);
           const rebuilt = evaluateFinal15(existingAttempt.answers || {}, {
+            displayName: resolvedFirst,
             mockEvidence: existingAttempt.mock_evidence,
             campaignStartDate: camp.start_date,
             campaignEndDate: camp.end_date,
           });
           setAnalysis(rebuilt);
-          setReport(existingAttempt.ai_report as Final15Report);
+          setStudentName(rebuilt.personal.displayName);
+
+          const storedReport = existingAttempt.ai_report as Final15Report;
+          if (!storedReport.personality) {
+            storedReport.personality = buildFallbackReport(rebuilt).personality;
+          }
+          setReport(storedReport);
 
           const { data: days } = await supabase
             .from("final15_tracker_days")
@@ -194,7 +209,6 @@ export default function Final15Workspace() {
           return;
         }
 
-        // Check for autosaved draft
         const { data: draft } = await supabase
           .from("final15_drafts")
           .select("*")
@@ -203,10 +217,17 @@ export default function Final15Workspace() {
           .maybeSingle();
 
         if (draft && active) {
-          setAnswers(draft.answers || {});
+          const draftAns = draft.answers || {};
+          if (!draftAns["A00"] && resolvedFirst !== "Candidate") {
+            draftAns["A00"] = resolvedFirst;
+          }
+          setAnswers(draftAns);
           setStepIdx(draft.current_step || 0);
           setHasDraftToResume(true);
         } else {
+          if (resolvedFirst !== "Candidate") {
+            setAnswers({ A00: resolvedFirst });
+          }
           setShowQuestionnaire(true);
           supabase
             .from("final15_events")
@@ -225,7 +246,6 @@ export default function Final15Workspace() {
     };
   }, [setLocation, toast]);
 
-  // Autosave draft
   const persistDraft = async (nextAnswers: Record<string, string>, nextStep: number) => {
     if (!userId || !campaign?.id || attempt) return;
     await supabase.from("final15_drafts").upsert(
@@ -274,17 +294,18 @@ export default function Final15Workspace() {
     }
 
     setSubmitting(true);
-    setProcessingStage("Scoring 39 diagnostic signals & mock evidence...");
+    setProcessingStage("Scoring your 39 diagnostic signals & stream strategy...");
     try {
       const todayIso = new Date().toISOString().slice(0, 10);
       const computed = evaluateFinal15(answers, {
+        displayName: studentName,
         mockEvidence,
         todayDate: todayIso,
         campaignStartDate: campaign.start_date,
         campaignEndDate: campaign.end_date,
       });
 
-      setProcessingStage("Analysing your responses and building your 15-day visual plan...");
+      setProcessingStage(`Personalising your ${computed.stream} readiness brief & 15-day plan...`);
       let finalReport: Final15Report | null = null;
       let aiStatus: "openai" | "fallback" = "openai";
 
@@ -293,13 +314,21 @@ export default function Final15Workspace() {
           body: { findings: computed },
         });
         if (aiErr || !aiRes?.report) {
-          throw new Error(aiErr?.message || aiRes?.error || "OpenAI fallback triggered");
+          throw new Error(aiErr?.message || aiRes?.error || "Fallback triggered");
         }
         finalReport = aiRes.report as Final15Report;
         aiStatus = "openai";
       } catch {
         finalReport = buildFallbackReport(computed);
         aiStatus = "fallback";
+      }
+
+      // Merge per-day personalized focus notes if present
+      if (Array.isArray(finalReport.daily_focus_notes) && finalReport.daily_focus_notes.length === 15) {
+        computed.schedule = computed.schedule.map((d, idx) => ({
+          ...d,
+          focus_note: finalReport!.daily_focus_notes![idx] || d.expected_outcome,
+        }));
       }
 
       setProcessingStage("Saving your 15-day tracker & unlocking downloads...");
@@ -322,7 +351,6 @@ export default function Final15Workspace() {
 
       if (rpcErr) throw rpcErr;
 
-      // Reload persisted attempt & tracker
       const { data: savedAttempt } = await supabase
         .from("final15_attempts")
         .select("*")
@@ -339,6 +367,7 @@ export default function Final15Workspace() {
 
       setAttempt(savedAttempt);
       setAnalysis(computed);
+      setStudentName(computed.personal.displayName);
       setReport(finalReport);
       setTrackerDays((days || []) as TrackerRow[]);
       setShowQuestionnaire(false);
@@ -346,14 +375,68 @@ export default function Final15Workspace() {
       setActiveTab("overview");
 
       toast({
-        title: "Your Final 15 Plan is Ready",
-        description: "Your readiness report and 15-day tracker are ready for PDF & Excel download.",
+        title: `Welcome, ${computed.personal.displayName}!`,
+        description: "Your personalised readiness report and 15-day tracker are ready.",
       });
     } catch (err: any) {
       toast({ title: "Submission failed", description: err?.message, variant: "destructive" });
     } finally {
       setSubmitting(false);
       setProcessingStage("");
+    }
+  };
+
+  // Re-personalise unfinished days when user updates their Target Stream
+  const handleChangeStream = async (newStream: string) => {
+    if (!userId || !campaign?.id || !attempt || !analysis) return;
+    setUpdatingStream(true);
+    try {
+      const updatedAnswers = { ...(attempt.answers || {}), A01b: newStream };
+      const rebuilt = evaluateFinal15(updatedAnswers, {
+        displayName: analysis.personal.displayName,
+        mockEvidence: attempt.mock_evidence,
+        campaignStartDate: campaign.start_date,
+        campaignEndDate: campaign.end_date,
+      });
+
+      const updatedDays = trackerDays.map((existing) => {
+        if (existing.is_completed) return existing;
+        const fresh = rebuilt.schedule.find((d) => d.day_number === existing.day_number);
+        if (!fresh) return existing;
+        return {
+          ...existing,
+          tasks: fresh.tasks,
+          backup_task: fresh.backup_task,
+          expected_outcome: fresh.expected_outcome,
+        };
+      });
+
+      for (const day of updatedDays) {
+        if (!day.is_completed) {
+          await supabase
+            .from("final15_tracker_days")
+            .update({
+              tasks: day.tasks,
+              backup_task: day.backup_task,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("user_id", userId)
+            .eq("campaign_id", campaign.id)
+            .eq("day_number", day.day_number);
+        }
+      }
+
+      setAttempt({ ...attempt, answers: updatedAnswers });
+      setAnalysis(rebuilt);
+      setTrackerDays(updatedDays);
+      toast({
+        title: `Plan adapted for ${newStream}`,
+        description: "Upcoming unfinished days have been updated while preserving your completed progress.",
+      });
+    } catch (err: any) {
+      toast({ title: "Could not update stream", description: err?.message, variant: "destructive" });
+    } finally {
+      setUpdatingStream(false);
     }
   };
 
@@ -366,6 +449,15 @@ export default function Final15Workspace() {
       .eq("user_id", userId)
       .eq("campaign_id", campaign.id)
       .eq("day_number", dayNum);
+  };
+
+  const launchQuestionBank = (filter?: { part?: string; stream?: string; level?: string }) => {
+    const params = new URLSearchParams();
+    if (filter?.stream) params.set("stream", filter.stream);
+    if (filter?.part) params.set("part", filter.part);
+    if (filter?.level) params.set("level", filter.level);
+    const qs = params.toString();
+    setLocation(qs ? `/portal/question-bank?${qs}` : "/portal/question-bank");
   };
 
   const logDownloadEvent = (eventType: string) => {
@@ -399,7 +491,6 @@ export default function Final15Workspace() {
     );
   }
 
-  // Resume Draft Splash
   if (!attempt && hasDraftToResume && !showQuestionnaire) {
     return (
       <div className="min-h-screen bg-[#FAFAFA] flex items-center justify-center p-4">
@@ -427,20 +518,19 @@ export default function Final15Workspace() {
     );
   }
 
-  // Processing Overlay
   if (submitting) {
     return (
       <div className="min-h-screen bg-[#FAFAFA] flex items-center justify-center p-4">
         <div className="bg-white border border-black/10 rounded-3xl p-8 max-w-md w-full text-center space-y-4 shadow-sm">
           <Loader2 className="w-10 h-10 animate-spin text-primary mx-auto" />
           <h2 className="text-xl font-bold text-[#262626]">Building Your Final 15 Plan</h2>
-          <p className="text-sm text-foreground/70">{processingStage || "Analyzing your responses..."}</p>
+          <p className="text-sm text-foreground/70">{processingStage || "Analysing your responses..."}</p>
         </div>
       </div>
     );
   }
 
-  // Questionnaire View (before single submission)
+  // Questionnaire View
   if (!attempt && showQuestionnaire) {
     const progressPct = Math.round(((stepIdx + (reviewMode ? 1 : 0)) / STEP_GROUPS.length) * 100);
     return (
@@ -506,6 +596,13 @@ export default function Final15Workspace() {
                           );
                         })}
                       </div>
+                    ) : q.id === "A00" ? (
+                      <Input
+                        value={answers[q.id] || ""}
+                        onChange={(e) => handleAnswerChange(q.id, e.target.value)}
+                        placeholder="Your first name..."
+                        className="text-sm bg-[#FAFAFA] max-w-sm"
+                      />
                     ) : (
                       <Textarea
                         value={answers[q.id] || ""}
@@ -545,21 +642,25 @@ export default function Final15Workspace() {
                   </Button>
                 ) : (
                   <Button onClick={() => setReviewMode(true)} className="bg-primary text-white font-bold">
-                    Review &amp; Generate Plan <ArrowRight className="w-4 h-4 ml-1.5" />
+                    Review &amp; Build Plan <ArrowRight className="w-4 h-4 ml-1.5" />
                   </Button>
                 )}
               </div>
             </>
           ) : (
             <div className="bg-white border border-black/10 rounded-3xl p-6 space-y-5">
-              <h2 className="text-xl font-bold">Review Before Processing</h2>
+              <h2 className="text-xl font-bold">Ready to Build Your Plan, {answers["A00"] || studentName}</h2>
               <p className="text-sm text-foreground/65">
-                You answered <strong>{answeredCount}</strong> questions for the <strong>{selectedTrack || "B.Des"}</strong> track. Once submitted, we&apos;ll analyse your responses to generate your visual readiness report and personalised 15-day tracker.
+                You answered <strong>{answeredCount}</strong> questions for <strong>{selectedTrack || "B.Des"}</strong> ({answers["A01b"] || "Balanced Foundation"}). Once submitted, we&apos;ll generate your visual readiness report, personality profile, and 15-day tracker.
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="p-3 rounded-xl bg-[#FAFAFA] border border-black/5">
-                  <span className="text-foreground/50 block">Track</span>
+                  <span className="text-foreground/50 block">Programme</span>
                   <span className="font-bold">{answers["A01"] || "Not selected"}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-[#FAFAFA] border border-black/5">
+                  <span className="text-foreground/50 block">Target Stream</span>
+                  <span className="font-bold">{answers["A01b"] || "Balanced"}</span>
                 </div>
                 <div className="p-3 rounded-xl bg-[#FAFAFA] border border-black/5">
                   <span className="text-foreground/50 block">Weekday Time</span>
@@ -585,7 +686,6 @@ export default function Final15Workspace() {
     );
   }
 
-  // Persistent Visual Dashboard (after submission)
   if (!analysis || !report) return null;
 
   const activeDay = trackerDays.find((d) => d.day_number === selectedDayNum) || trackerDays[0];
@@ -600,10 +700,10 @@ export default function Final15Workspace() {
               <ArrowLeft className="w-4 h-4" />
             </Button>
             <div>
-              <h1 className="font-bold text-sm sm:text-base flex items-center gap-2">
-                Designforge Final 15
+              <h1 className="font-bold text-sm sm:text-base flex items-center gap-2 flex-wrap">
+                {analysis.personal.displayName}&apos;s Final 15
                 <span className="text-[10px] font-bold bg-primary/10 text-primary px-2 py-0.5 rounded-full">
-                  {analysis.track}
+                  {analysis.track} · {analysis.stream}
                 </span>
               </h1>
               <p className="text-[11px] text-foreground/55 hidden sm:block">{report.headline}</p>
@@ -615,7 +715,7 @@ export default function Final15Workspace() {
               size="sm"
               variant="outline"
               onClick={() => {
-                exportFinal15ReportPdf({ studentName, analysis, report, generatedAt: attempt?.submitted_at });
+                exportFinal15ReportPdf({ studentName: analysis.personal.displayName, analysis, report, generatedAt: attempt?.submitted_at });
                 logDownloadEvent("download_pdf_report");
               }}
               className="text-xs gap-1.5 hidden sm:inline-flex"
@@ -663,6 +763,61 @@ export default function Final15Workspace() {
         {/* TAB 1: VISUAL OVERVIEW */}
         {activeTab === "overview" && (
           <div className="space-y-6">
+            {/* Hero Personality Archetype Card */}
+            <div className="bg-gradient-to-br from-[#262626] via-[#2f2b2b] to-[#3f2323] text-white rounded-3xl p-6 shadow-sm space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider bg-white/10 text-amber-300 px-3 py-1 rounded-full">
+                    <UserCheck className="w-3.5 h-3.5" /> Your Design Personality
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                    {report.personality.archetype_title}
+                  </h2>
+                  <p className="text-sm text-white/80 max-w-2xl leading-relaxed">
+                    {report.personality.personal_note}
+                  </p>
+                </div>
+
+                {/* Inline Target Stream Selector */}
+                <div className="bg-white/10 border border-white/15 rounded-2xl p-3.5 min-w-[230px] space-y-1.5 shrink-0">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-white/70 flex items-center gap-1.5">
+                    <Compass className="w-3.5 h-3.5 text-amber-300" /> Target Stream Strategy
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Target Design Stream"
+                      value={analysis.stream}
+                      disabled={updatingStream}
+                      onChange={(e) => handleChangeStream(e.target.value)}
+                      className="w-full h-8 rounded-lg bg-white text-[#262626] text-xs font-bold px-2.5 outline-none"
+                    >
+                      {STREAM_CHOICES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                    {updatingStream && <RefreshCw className="w-4 h-4 animate-spin text-amber-300 shrink-0" />}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block mb-1">Superpower</span>
+                  <p className="text-xs text-white/90 leading-relaxed">{report.personality.superpower}</p>
+                </div>
+                <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 block mb-1">Realistic Watch-Out</span>
+                  <p className="text-xs text-white/90 leading-relaxed">{report.personality.watch_out}</p>
+                </div>
+                <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300 block mb-1">Your 15-Day Edge</span>
+                  <p className="text-xs text-white/90 leading-relaxed">{report.personality.motivating_edge}</p>
+                </div>
+              </div>
+            </div>
+
             {/* KPI Row */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white border border-black/10 rounded-2xl p-4">
@@ -684,6 +839,51 @@ export default function Final15Workspace() {
                 <p className="text-base sm:text-lg font-extrabold text-amber-600 mt-1">{analysis.personal.backupMinutes} min</p>
               </div>
             </div>
+
+            {/* Today's Focus Quick-Action Card */}
+            {activeDay && (
+              <div className="bg-white border border-black/10 rounded-2xl p-5 space-y-3 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary">{activeDay.phase}</span>
+                    <h2 className="font-bold text-base">
+                      Today&apos;s Focus · Day {activeDay.day_number} ({activeDay.plan_date})
+                    </h2>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("tracker")} className="text-xs">
+                    Open Full Tracker <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                  </Button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {activeDay.tasks.slice(0, 2).map((t) => {
+                    const done = (activeDay.completed_task_ids || []).includes(t.id);
+                    return (
+                      <div key={t.id} className={`p-3 rounded-xl border flex items-start gap-2.5 ${done ? "bg-emerald-50/70 border-emerald-200" : "bg-[#FAFAFA] border-black/10"}`}>
+                        <input
+                          type="checkbox"
+                          checked={done}
+                          onChange={(e) => {
+                            const prev = activeDay.completed_task_ids || [];
+                            const nextIds = e.target.checked
+                              ? Array.from(new Set([...prev, t.id]))
+                              : prev.filter((id) => id !== t.id);
+                            updateTrackerDay(activeDay.day_number, {
+                              completed_task_ids: nextIds,
+                              is_completed: nextIds.length >= activeDay.tasks.length,
+                            });
+                          }}
+                          className="mt-1 w-4 h-4 accent-primary"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className={`text-xs font-bold ${done ? "line-through text-foreground/50" : "text-[#262626]"}`}>{t.title}</p>
+                          <p className="text-[11px] text-foreground/60 mt-0.5">{t.duration_minutes}m · {t.success_criterion}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Radar Chart + Top 2 Priorities */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -774,7 +974,6 @@ export default function Final15Workspace() {
               </div>
             </div>
 
-            {/* Strengths vs Gaps */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-5 space-y-3">
                 <h3 className="font-bold text-sm text-emerald-900 flex items-center gap-1.5">
@@ -806,7 +1005,6 @@ export default function Final15Workspace() {
               </div>
             </div>
 
-            {/* Exam Confidence Playbook */}
             <div className="bg-white border border-black/10 rounded-2xl p-5 space-y-3">
               <h3 className="font-bold text-sm flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-primary" /> Confidence &amp; Exam-Hall Playbook
@@ -856,20 +1054,25 @@ export default function Final15Workspace() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setLocation("/portal/question-bank")}
+                  onClick={() =>
+                    launchQuestionBank({
+                      stream: analysis.stream !== "Open / Exploring multiple" ? analysis.stream : undefined,
+                      part: "B",
+                      level: analysis.track,
+                    })
+                  }
                   className="gap-1.5 text-xs"
                 >
-                  <BookOpen className="w-3.5 h-3.5" /> Open Question Bank Practice
+                  <BookOpen className="w-3.5 h-3.5" /> Practice {analysis.stream} in Question Bank
                 </Button>
               </div>
             ))}
           </div>
         )}
 
-        {/* TAB 4: 15-DAY TRACKER */}
+        {/* TAB 4: 15-DAY TRACKER (Expandable micro-steps + 1-click Practice Now) */}
         {activeTab === "tracker" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Day Selector Strip */}
             <div className="lg:col-span-4 space-y-2 max-h-[75vh] overflow-y-auto pr-1">
               {trackerDays.map((d) => (
                 <button
@@ -898,13 +1101,15 @@ export default function Final15Workspace() {
               ))}
             </div>
 
-            {/* Active Day Detail */}
             {activeDay && (
               <div className="lg:col-span-8 bg-white border border-black/10 rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/5 pb-3">
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-primary">{activeDay.phase}</span>
                     <h2 className="text-lg font-bold">Day {activeDay.day_number} · {activeDay.plan_date}</h2>
+                    {activeDay.focus_note && (
+                      <p className="text-xs text-foreground/65 mt-0.5">{activeDay.focus_note}</p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
@@ -936,40 +1141,86 @@ export default function Final15Workspace() {
                   <div className="space-y-2.5">
                     {activeDay.tasks.map((t) => {
                       const done = (activeDay.completed_task_ids || []).includes(t.id);
+                      const isExpanded = Boolean(expandedTaskIds[t.id]);
                       return (
-                        <label
+                        <div
                           key={t.id}
-                          className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
-                            done ? "bg-emerald-50/70 border-emerald-200" : "bg-[#FAFAFA] border-black/10 hover:bg-black/5"
+                          className={`rounded-xl border transition-colors ${
+                            done ? "bg-emerald-50/70 border-emerald-200" : "bg-[#FAFAFA] border-black/10"
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={done}
-                            onChange={(e) => {
-                              const prev = activeDay.completed_task_ids || [];
-                              const nextIds = e.target.checked
-                                ? Array.from(new Set([...prev, t.id]))
-                                : prev.filter((id) => id !== t.id);
-                              updateTrackerDay(activeDay.day_number, {
-                                completed_task_ids: nextIds,
-                                is_completed: nextIds.length >= activeDay.tasks.length,
-                              });
-                            }}
-                            className="mt-0.5 w-4 h-4 accent-primary"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={`text-sm font-bold ${done ? "line-through text-foreground/50" : "text-[#262626]"}`}>
-                                {t.title}
-                              </span>
-                              <span className="text-xs font-semibold text-foreground/60 shrink-0 flex items-center gap-1">
-                                <Clock className="w-3 h-3" /> {t.duration_minutes}m
-                              </span>
+                          <div className="flex items-start gap-3 p-3.5">
+                            <input
+                              type="checkbox"
+                              checked={done}
+                              onChange={(e) => {
+                                const prev = activeDay.completed_task_ids || [];
+                                const nextIds = e.target.checked
+                                  ? Array.from(new Set([...prev, t.id]))
+                                  : prev.filter((id) => id !== t.id);
+                                updateTrackerDay(activeDay.day_number, {
+                                  completed_task_ids: nextIds,
+                                  is_completed: nextIds.length >= activeDay.tasks.length,
+                                });
+                              }}
+                              className="mt-1 w-4 h-4 accent-primary cursor-pointer"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`text-sm font-bold ${done ? "line-through text-foreground/50" : "text-[#262626]"}`}>
+                                  {t.title}
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="text-xs font-semibold text-foreground/60 flex items-center gap-1">
+                                    <Clock className="w-3 h-3" /> {t.duration_minutes}m
+                                  </span>
+                                  {(t.instructions?.length || t.question_bank_filter) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedTaskIds((prev) => ({ ...prev, [t.id]: !isExpanded }))}
+                                      className="text-xs font-bold text-primary flex items-center gap-0.5 hover:underline"
+                                    >
+                                      {isExpanded ? <>Hide <ChevronUp className="w-3.5 h-3.5" /></> : <>Steps <ChevronDown className="w-3.5 h-3.5" /></>}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <p className="text-xs text-foreground/65 mt-0.5">Success criterion: {t.success_criterion}</p>
+
+                              {isExpanded && (
+                                <div className="mt-3 pt-3 border-t border-black/5 space-y-2.5 text-xs">
+                                  {t.instructions && t.instructions.length > 0 && (
+                                    <ol className="list-decimal pl-4 space-y-1 text-[#262626]">
+                                      {t.instructions.map((step, sIdx) => (
+                                        <li key={sIdx}>{step}</li>
+                                      ))}
+                                    </ol>
+                                  )}
+                                  {t.materials && t.materials.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {t.materials.map((mat) => (
+                                        <span key={mat} className="bg-white border border-black/10 px-2 py-0.5 rounded-md text-[10px] font-semibold">
+                                          {mat}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {t.question_bank_filter && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => launchQuestionBank(t.question_bank_filter)}
+                                      className="h-7 text-xs gap-1.5"
+                                    >
+                                      <BookOpen className="w-3 h-3" /> Practice Now in Question Bank
+                                    </Button>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                            <p className="text-xs text-foreground/65 mt-0.5">Success criterion: {t.success_criterion}</p>
                           </div>
-                        </label>
+                        </div>
                       );
                     })}
                   </div>
@@ -1008,11 +1259,11 @@ export default function Final15Workspace() {
               <FileText className="w-7 h-7 text-primary" />
               <h3 className="font-bold text-base">Visual Readiness Report (PDF)</h3>
               <p className="text-xs text-foreground/65">
-                Includes your 8-skill bar chart, KPI summary, Strengths vs Gaps cards, Immediate Exercises, and Exam-Day Playbook.
+                Includes your Design Personality card, 8-skill bar chart, Strengths vs Gaps, Immediate Exercises, and Exam-Day Playbook.
               </p>
               <Button
                 onClick={() => {
-                  exportFinal15ReportPdf({ studentName, analysis, report, generatedAt: attempt?.submitted_at });
+                  exportFinal15ReportPdf({ studentName: analysis.personal.displayName, analysis, report, generatedAt: attempt?.submitted_at });
                   logDownloadEvent("download_pdf_report");
                 }}
                 className="w-full bg-primary text-white font-bold gap-2"
@@ -1034,7 +1285,7 @@ export default function Final15Workspace() {
                   trackerDays.forEach((d) => {
                     completedMap[d.day_number] = d.completed_task_ids || [];
                   });
-                  exportFinal15TrackerPdf({ studentName, track: analysis.track, days: trackerDays, completedMap });
+                  exportFinal15TrackerPdf({ studentName: analysis.personal.displayName, track: analysis.track, days: trackerDays, completedMap });
                   logDownloadEvent("download_pdf_tracker");
                 }}
                 className="w-full font-bold gap-2"
@@ -1052,7 +1303,7 @@ export default function Final15Workspace() {
               <Button
                 variant="outline"
                 onClick={() => {
-                  exportFinal15TrackerXlsx({ studentName, analysis, days: trackerDays });
+                  exportFinal15TrackerXlsx({ studentName: analysis.personal.displayName, analysis, days: trackerDays });
                   logDownloadEvent("download_xlsx_tracker");
                 }}
                 className="w-full font-bold gap-2"

@@ -46,9 +46,21 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
   const STORAGE_PRACTICED_PARTS_KEY = `df_qb_practiced_parts_${candidateId}`;
   const STORAGE_BOOKMARKED_KEY = `df_qb_bookmarked_${candidateId}`;
 
-  // Filter State
+  // Filter State (supports ?stream=...&part=...&level=... deep-links from Final 15)
   const [filters, setFilters] = useState<QuestionBankFilters>(() => {
     try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlStream = urlParams.get('stream');
+      const urlPart = urlParams.get('part');
+      const urlLevel = urlParams.get('level');
+      if (urlStream || urlPart || urlLevel) {
+        return {
+          ...DEFAULT_FILTERS,
+          ...(urlStream ? { stream: urlStream } : {}),
+          ...(urlPart === 'A' || urlPart === 'B' ? { part: urlPart } : {}),
+          ...(urlLevel ? { level: urlLevel } : {}),
+        };
+      }
       const saved = sessionStorage.getItem(`df_qb_filters_${candidateId}`);
       if (saved) return { ...DEFAULT_FILTERS, ...JSON.parse(saved) };
     } catch (e) {}
