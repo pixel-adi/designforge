@@ -20,19 +20,25 @@ export default function AdminDashboard() {
 
   const fetchData = async () => {
     try {
-      const [regsRes, subsRes] = await Promise.all([
-        supabase.from("registrations").select("*").order("created_at", { ascending: false }),
+      const [totalRegsRes, paidRegsRes, pendingRegsRes, recentRes, subsRes] = await Promise.all([
+        supabase.from("registrations").select("*", { count: "exact", head: true }),
+        supabase.from("registrations").select("*", { count: "exact", head: true }).eq("payment_status", "paid"),
+        supabase.from("registrations").select("*", { count: "exact", head: true }).eq("payment_status", "pending"),
+        supabase
+          .from("registrations")
+          .select("id, name, email, program, payment_status, order_amount, created_at")
+          .order("created_at", { ascending: false })
+          .limit(8),
         supabase.from("subscribers").select("*", { count: "exact", head: true }),
       ]);
 
-      const regs = regsRes.data || [];
       setStats({
-        totalRegistrations: regs.length,
-        paidRegistrations: regs.filter((r) => r.payment_status === "paid").length,
-        pendingPayments: regs.filter((r) => r.payment_status === "pending").length,
+        totalRegistrations: totalRegsRes.count || 0,
+        paidRegistrations: paidRegsRes.count || 0,
+        pendingPayments: pendingRegsRes.count || 0,
         totalSubscribers: subsRes.count || 0,
       });
-      setRecentRegistrations(regs.slice(0, 8));
+      setRecentRegistrations(recentRes.data || []);
     } catch (err) {
       console.error("Dashboard fetchData error:", err);
     } finally {

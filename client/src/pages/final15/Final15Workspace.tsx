@@ -194,6 +194,7 @@ export default function Final15Workspace() {
           data: { session },
         } = await supabase.auth.getSession();
         if (!session?.user) {
+          localStorage.removeItem("df_final15_portal_cache_v1");
           const hasGuestIntent =
             params.get("guest") === "1" ||
             localStorage.getItem("df_final15_guest_mode") === "1" ||
@@ -687,25 +688,27 @@ export default function Final15Workspace() {
         return;
       }
 
-      for (const day of updatedDays) {
-        if (!day.is_completed) {
-          await supabase
-            .from("final15_tracker_days")
-            .update({
-              tasks: day.tasks,
-              backup_task: day.backup_task,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("user_id", userId)
-            .eq("campaign_id", campaign.id)
-            .eq("day_number", day.day_number);
-        }
-      }
-
-      await supabase.rpc("update_final15_stream", {
-        p_campaign_id: campaign.id,
-        p_stream: newStream,
-      });
+      const nowIso = new Date().toISOString();
+      await Promise.all([
+        ...updatedDays
+          .filter((day) => !day.is_completed)
+          .map((day) =>
+            supabase
+              .from("final15_tracker_days")
+              .update({
+                tasks: day.tasks,
+                backup_task: day.backup_task,
+                updated_at: nowIso,
+              })
+              .eq("user_id", userId)
+              .eq("campaign_id", campaign.id)
+              .eq("day_number", day.day_number)
+          ),
+        supabase.rpc("update_final15_stream", {
+          p_campaign_id: campaign.id,
+          p_stream: newStream,
+        }),
+      ]);
 
       setAttempt({ ...attempt, answers: updatedAnswers });
       setAnalysis(rebuilt);
@@ -851,28 +854,30 @@ export default function Final15Workspace() {
         };
       });
 
-      for (const day of updatedDays) {
-        if (!day.is_completed) {
-          await supabase
-            .from("final15_tracker_days")
-            .update({
-              tasks: day.tasks,
-              backup_task: day.backup_task,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("user_id", userId)
-            .eq("campaign_id", campaign.id)
-            .eq("day_number", day.day_number);
-        }
-      }
-
-      await supabase.rpc("update_final15_evaluation_evidence", {
-        p_campaign_id: campaign.id,
-        p_mock_evidence: freshEvidence,
-        p_scores: rebuilt.skills,
-        p_priorities: rebuilt.priorities,
-        p_roadmap_days: rebuilt.schedule,
-      });
+      const nowIso = new Date().toISOString();
+      await Promise.all([
+        ...updatedDays
+          .filter((day) => !day.is_completed)
+          .map((day) =>
+            supabase
+              .from("final15_tracker_days")
+              .update({
+                tasks: day.tasks,
+                backup_task: day.backup_task,
+                updated_at: nowIso,
+              })
+              .eq("user_id", userId)
+              .eq("campaign_id", campaign.id)
+              .eq("day_number", day.day_number)
+          ),
+        supabase.rpc("update_final15_evaluation_evidence", {
+          p_campaign_id: campaign.id,
+          p_mock_evidence: freshEvidence,
+          p_scores: rebuilt.skills,
+          p_priorities: rebuilt.priorities,
+          p_roadmap_days: rebuilt.schedule,
+        }),
+      ]);
 
       setMockEvidence(freshEvidence);
       setAttempt({ ...attempt, mock_evidence: freshEvidence, scores: rebuilt.skills, priorities: rebuilt.priorities });

@@ -89,5 +89,5 @@ AS $$
   ORDER BY COALESCE(r.best_sketch_featured_at, now()) DESC;
 $$;
 
-REVOKE ALL ON FUNCTION public.get_best_sketches() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.get_best_sketches() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_best_sketches() TO authenticated;

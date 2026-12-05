@@ -105,11 +105,15 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     let active = true;
 
     async function checkSessionAndRole() {
-      // Safety timeout: never hang more than 4 seconds in loading state
+      // Safety timeout: fail closed and redirect to login if auth check hangs without a verified role
       const fallbackTimer = setTimeout(() => {
         if (active) {
           console.warn("Admin auth check timed out — redirecting to login");
+          sessionStorage.removeItem("df_admin_role_cache_v1");
           setLoading(false);
+          if (!role) {
+            setLocation("/admin");
+          }
         }
       }, 4000);
 

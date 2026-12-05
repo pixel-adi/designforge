@@ -42,27 +42,21 @@ WITH CHECK (
   length(trim(phone)) > 0
 );
 
--- 5. Policy: Allow authenticated staff / admin users to view all leads
+-- 5. Policy: Only admins can view or delete leads
 DROP POLICY IF EXISTS "Allow authenticated select cohort_leads" ON public.cohort_leads;
-CREATE POLICY "Allow authenticated select cohort_leads" 
+CREATE POLICY "Allow authenticated select cohort_leads"
 ON public.cohort_leads
-FOR SELECT 
-TO authenticated 
-USING (true);
+FOR SELECT
+TO authenticated
+USING (private.is_admin());
 
--- 6. Policy: Allow admin staff to delete leads (not all authenticated users)
+-- 6. Policy: Only admins can delete leads
 DROP POLICY IF EXISTS "Allow authenticated delete cohort_leads" ON public.cohort_leads;
-CREATE POLICY "Allow authenticated delete cohort_leads" 
+CREATE POLICY "Allow authenticated delete cohort_leads"
 ON public.cohort_leads
-FOR DELETE 
-TO authenticated 
-USING (
-  auth.jwt()->>'email' LIKE '%@designforge.co.in'
-  OR EXISTS (
-    SELECT 1 FROM public.staff_users
-    WHERE auth_user_id = auth.uid() AND role = 'admin'
-  )
-);
+FOR DELETE
+TO authenticated
+USING (private.is_admin());
 
 -- 7. Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_cohort_leads_created_at ON public.cohort_leads (created_at DESC);

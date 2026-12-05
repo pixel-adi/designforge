@@ -132,12 +132,25 @@ CREATE POLICY "Users manage own final15 drafts"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
--- Policies: Attempts (owner read only; writes go through transactional RPC)
+-- Policies: Attempts (owner read, insert & update scoped strictly to auth.uid())
 DROP POLICY IF EXISTS "Users read own final15 attempts" ON public.final15_attempts;
 CREATE POLICY "Users read own final15 attempts"
   ON public.final15_attempts FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users insert own final15 attempts" ON public.final15_attempts;
+CREATE POLICY "Users insert own final15 attempts"
+  ON public.final15_attempts FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users update own final15 attempts" ON public.final15_attempts;
+CREATE POLICY "Users update own final15 attempts"
+  ON public.final15_attempts FOR UPDATE
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- Policies: Tracker Days (owner only)
 DROP POLICY IF EXISTS "Users manage own final15 tracker days" ON public.final15_tracker_days;
@@ -182,7 +195,7 @@ CREATE OR REPLACE FUNCTION public.submit_final15_attempt(
 )
 RETURNS JSONB
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
@@ -250,7 +263,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.submit_final15_attempt(UUID, TEXT, TEXT, JSONB, JSONB, JSONB, JSONB, JSONB, JSONB, JSONB, TEXT, TEXT, JSONB) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.submit_final15_attempt(UUID, TEXT, TEXT, JSONB, JSONB, JSONB, JSONB, JSONB, JSONB, JSONB, TEXT, TEXT, JSONB) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.submit_final15_attempt(UUID, TEXT, TEXT, JSONB, JSONB, JSONB, JSONB, JSONB, JSONB, JSONB, TEXT, TEXT, JSONB) TO authenticated;
 
 -- Admin Aggregate Analytics RPC (zero individual sensitive circumstances exposed)
@@ -306,7 +319,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.get_final15_admin_analytics(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.get_final15_admin_analytics(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_final15_admin_analytics(UUID) TO authenticated;
 
 -- Safe RPC for students to persist Target Stream updates on their own attempt
@@ -316,7 +329,7 @@ CREATE OR REPLACE FUNCTION public.update_final15_stream(
 )
 RETURNS VOID
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
@@ -332,7 +345,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.update_final15_stream(UUID, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.update_final15_stream(UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_final15_stream(UUID, TEXT) TO authenticated;
 
 -- Safe RPC for Focus Batch students to enrich their Final 15 plan with portal evaluation & mock evidence
@@ -341,11 +354,11 @@ CREATE OR REPLACE FUNCTION public.update_final15_evaluation_evidence(
   p_mock_evidence JSONB,
   p_scores JSONB,
   p_priorities JSONB,
-  p_roadmap_days JSONB
+  p_roadmap_days JSONB DEFAULT NULL
 )
 RETURNS VOID
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
@@ -358,14 +371,13 @@ BEGIN
   UPDATE public.final15_attempts
   SET
     mock_evidence = COALESCE(p_mock_evidence, mock_evidence),
-    scores = COALESCE(p_scores, scores),
-    priorities = COALESCE(p_priorities, priorities),
-    roadmap_days = COALESCE(p_roadmap_days, roadmap_days)
+    skill_scores = COALESCE(p_scores, skill_scores),
+    priorities = COALESCE(p_priorities, priorities)
   WHERE user_id = v_uid AND campaign_id = p_campaign_id;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.update_final15_evaluation_evidence(UUID, JSONB, JSONB, JSONB, JSONB) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.update_final15_evaluation_evidence(UUID, JSONB, JSONB, JSONB, JSONB) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_final15_evaluation_evidence(UUID, JSONB, JSONB, JSONB, JSONB) TO authenticated;
 
 -- Free / Guest user leads captured from /final15 before portal login

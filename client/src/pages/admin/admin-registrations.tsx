@@ -54,11 +54,11 @@ WITH CHECK (
 
 DROP POLICY IF EXISTS "Allow authenticated select cohort_leads" ON public.cohort_leads;
 CREATE POLICY "Allow authenticated select cohort_leads" 
-ON public.cohort_leads FOR SELECT TO authenticated USING (true);
+ON public.cohort_leads FOR SELECT TO authenticated USING (private.is_admin());
 
 DROP POLICY IF EXISTS "Allow authenticated delete cohort_leads" ON public.cohort_leads;
 CREATE POLICY "Allow authenticated delete cohort_leads" 
-ON public.cohort_leads FOR DELETE TO authenticated USING (true);
+ON public.cohort_leads FOR DELETE TO authenticated USING (private.is_admin());
 
 CREATE INDEX IF NOT EXISTS idx_cohort_leads_created_at ON public.cohort_leads (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cohort_leads_email ON public.cohort_leads (email);`;
@@ -117,7 +117,8 @@ export default function AdminRegistrations() {
       const { data, error } = await supabase
         .from("final15_free_leads")
         .select("*")
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .limit(500);
 
       let dbRows: any[] = !error && data ? data.map((r: any) => ({ ...r, _is_local: false })) : [];
       let localRows: any[] = [];
@@ -193,7 +194,11 @@ export default function AdminRegistrations() {
 
   const fetchRegistrations = async () => {
     try {
-      const { data } = await supabase.from("registrations").select("*").order("created_at", { ascending: false });
+      const { data } = await supabase
+        .from("registrations")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(500);
       setRegistrations(data || []);
     } catch (err) {
       console.error("fetchRegistrations unexpected error:", err);
@@ -212,7 +217,8 @@ export default function AdminRegistrations() {
       const { data, error } = await supabase
         .from("cohort_leads")
         .select("*")
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .limit(500);
 
       if (error) {
         if (error.code === "PGRST205" || error.message?.includes("not find the table") || error.message?.includes("schema cache")) {
