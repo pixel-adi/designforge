@@ -348,10 +348,30 @@ export default function Final15Workspace() {
                 campaignStartDate: camp.start_date,
                 campaignEndDate: camp.end_date,
               });
-              const migratedReport: Final15Report =
-                parsedGuest.ai_report && parsedGuest.ai_report.headline
-                  ? parsedGuest.ai_report
-                  : buildFallbackReport(migratedComputed);
+              let migratedReport: Final15Report = buildFallbackReport(migratedComputed);
+              let migratedAiStatus: "openai" | "fallback" = "fallback";
+              try {
+                const timeoutPromise = new Promise<never>((_, reject) =>
+                  setTimeout(() => reject(new Error("AI analysis timeout")), 15000)
+                );
+                const { data: aiRes, error: aiErr } = await Promise.race([
+                  supabase.functions.invoke("final15-analyze", { body: { findings: migratedComputed } }),
+                  timeoutPromise,
+                ]);
+                if (!aiErr && aiRes?.report) {
+                  migratedReport = aiRes.report as Final15Report;
+                  migratedAiStatus = "openai";
+                }
+              } catch {
+                // Keep fallback report if edge function fails or times out
+              }
+
+              if (Array.isArray(migratedReport.daily_focus_notes) && migratedReport.daily_focus_notes.length === 15) {
+                migratedComputed.schedule = migratedComputed.schedule.map((d, idx) => ({
+                  ...d,
+                  focus_note: migratedReport.daily_focus_notes![idx] || d.expected_outcome,
+                }));
+              }
 
               const idempotencyKey = `${uid}-${camp.id}-migrated-${Date.now()}`;
               const { error: migErr } = await supabase.rpc("submit_final15_attempt", {
@@ -368,7 +388,7 @@ export default function Final15Workspace() {
                 p_priorities: migratedComputed.priorities,
                 p_personal_adjustments: migratedComputed.personal,
                 p_ai_report: migratedReport,
-                p_ai_status: parsedGuest.ai_report ? "openai" : "fallback",
+                p_ai_status: migratedAiStatus,
                 p_scoring_version: migratedComputed.scoringVersion,
                 p_tracker_days: migratedComputed.schedule,
               });
@@ -533,7 +553,7 @@ export default function Final15Workspace() {
       } else {
         try {
           const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("AI analysis timeout")), 3500)
+            setTimeout(() => reject(new Error("AI analysis timeout")), 15000)
           );
           const { data: aiRes, error: aiErr } = await Promise.race([
             supabase.functions.invoke("final15-analyze", { body: { findings: computed } }),

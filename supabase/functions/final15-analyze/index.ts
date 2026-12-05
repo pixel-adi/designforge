@@ -225,7 +225,10 @@ serve(async (req) => {
       },
       mockEvidence: findings.mockEvidence,
       daysAvailable: findings.daysAvailable,
-      scheduleBriefs: (findings.schedule || []).map((d: any) => `Day ${d.day_number}: ${d.tasks?.[0]?.title || ""}`),
+      scheduleBriefs: (findings.schedule || []).map((d: any) => {
+        const mainTask = (d.tasks || []).find((t: any) => t.kind === "primary") || d.tasks?.[0];
+        return `Day ${d.day_number}: ${mainTask?.title || ""}`;
+      }),
     };
 
     const systemPrompt = `You are a calm, deeply observant NID DAT Prelims studio mentor (B.Des & M.Des) speaking directly to the student by first name (${sanitizedPromptPayload.displayName}).
