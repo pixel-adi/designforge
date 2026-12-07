@@ -91,3 +91,44 @@ CREATE POLICY "Allow authenticated delete cohort_leads"
 GRANT INSERT ON public.final15_events TO anon, authenticated;
 GRANT INSERT ON public.final15_free_leads TO anon, authenticated;
 GRANT INSERT ON public.cohort_leads TO anon, authenticated;
+
+-- 7. Non-disruptive composite indexes for fast admin analytics & dashboard counts
+CREATE INDEX IF NOT EXISTS idx_final15_events_campaign_type
+  ON public.final15_events (campaign_id, event_type);
+
+CREATE INDEX IF NOT EXISTS idx_registrations_payment_created
+  ON public.registrations (payment_status, created_at DESC);
+
+-- 8. Evaluate auth.uid() once per statement (auth_rls_initplan optimization) on final15_* tables
+DROP POLICY IF EXISTS "Users manage own final15 drafts" ON public.final15_drafts;
+CREATE POLICY "Users manage own final15 drafts"
+  ON public.final15_drafts FOR ALL
+  TO authenticated
+  USING ((select auth.uid()) = user_id)
+  WITH CHECK ((select auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users read own final15 attempts" ON public.final15_attempts;
+CREATE POLICY "Users read own final15 attempts"
+  ON public.final15_attempts FOR SELECT
+  TO authenticated
+  USING ((select auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users insert own final15 attempts" ON public.final15_attempts;
+CREATE POLICY "Users insert own final15 attempts"
+  ON public.final15_attempts FOR INSERT
+  TO authenticated
+  WITH CHECK ((select auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users update own final15 attempts" ON public.final15_attempts;
+CREATE POLICY "Users update own final15 attempts"
+  ON public.final15_attempts FOR UPDATE
+  TO authenticated
+  USING ((select auth.uid()) = user_id)
+  WITH CHECK ((select auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users manage own final15 tracker days" ON public.final15_tracker_days;
+CREATE POLICY "Users manage own final15 tracker days"
+  ON public.final15_tracker_days FOR ALL
+  TO authenticated
+  USING ((select auth.uid()) = user_id)
+  WITH CHECK ((select auth.uid()) = user_id);
