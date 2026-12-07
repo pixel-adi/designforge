@@ -224,20 +224,6 @@ export default function AdminRegistrations() {
         if (error.code === "PGRST205" || error.message?.includes("not find the table") || error.message?.includes("schema cache")) {
           isDbTableMissing = true;
         }
-        // Fallback: try "leads" table
-        try {
-          const { data: fallbackData } = await supabase
-            .from("leads")
-            .select("*")
-            .eq("program", "AI-Native UX")
-            .order("created_at", { ascending: false });
-          if (fallbackData && fallbackData.length > 0) {
-            leadsFromDb = fallbackData;
-            isDbTableMissing = false;
-          }
-        } catch {
-          // ignore
-        }
       } else if (data) {
         leadsFromDb = data;
         isDbTableMissing = false;

@@ -907,7 +907,7 @@ export default function PortalDashboard() {
           .from('exam_attempts')
           .select('id, test_id, attempt_number, score_part_a, total_part_a, score_part_b, total_score, part_b_evaluation_status, exam_tests(id, title, program_format, category, exam_programs(name))')
           .eq('id', attemptId)
-          .single();
+          .maybeSingle();
         if (attData) {
           testId = attData.test_id;
           if (!attemptObj) {

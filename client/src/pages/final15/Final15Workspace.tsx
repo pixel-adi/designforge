@@ -405,7 +405,7 @@ export default function Final15Workspace() {
                   .select("*")
                   .eq("user_id", uid)
                   .eq("campaign_id", camp.id)
-                  .single();
+                  .maybeSingle();
 
                 const { data: migratedDays } = await supabase
                   .from("final15_tracker_days")
@@ -639,7 +639,7 @@ export default function Final15Workspace() {
         .select("*")
         .eq("user_id", userId)
         .eq("campaign_id", campaign.id)
-        .single();
+        .maybeSingle();
 
       const { data: days } = await supabase
         .from("final15_tracker_days")
@@ -948,7 +948,7 @@ export default function Final15Workspace() {
   };
 
   const logDownloadEvent = (eventType: string) => {
-    if (!campaign?.id || !userId) return;
+    if (isGuestMode || !campaign?.id || !userId) return;
     supabase
       .from("final15_events")
       .insert({ campaign_id: campaign.id, user_id: userId, event_type: eventType })

@@ -208,7 +208,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
     try {
       setLoading(true);
       const { data: pastResp } = await supabase.from('exam_responses').select('*').eq('attempt_id', attemptIdFromUrl);
-      const { data: attemptInfo } = await supabase.from('exam_attempts').select('*').eq('id', attemptIdFromUrl).single();
+      const { data: attemptInfo } = await supabase.from('exam_attempts').select('*').eq('id', attemptIdFromUrl).maybeSingle();
       
       if (attemptInfo) {
         setAttemptDetails(attemptInfo);
@@ -525,7 +525,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
             .from('exam_tests')
             .select('*, exam_programs(name), exam_test_sections(*), exam_test_questions(marks, exam_questions(*, exam_options(id, question_id, content_text, media_url, created_at)))')
             .eq('id', id)
-            .single();
+            .maybeSingle();
 
           if (!combErr && combined) {
             testData = combined;
@@ -572,7 +572,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
         };
 
         const [testRes, sectionsRes, tqRes] = await Promise.all([
-          supabase.from('exam_tests').select('*, exam_programs(name)').eq('id', id).single(),
+          supabase.from('exam_tests').select('*, exam_programs(name)').eq('id', id).maybeSingle(),
           supabase.from('exam_test_sections').select('*').eq('test_id', id),
           fetchTqDefensive()
         ]);

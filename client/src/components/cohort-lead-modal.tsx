@@ -96,15 +96,9 @@ export function CohortLeadModal({ open, onOpenChange, context = "" }: CohortLead
         // ignore
       }
 
-      // Try inserting into cohort_leads or leads
       const { error: dbError } = await supabase.from("cohort_leads").insert(leadPayload);
       if (dbError) {
         console.warn("cohort_leads table insert warning:", dbError.message);
-        try {
-          await supabase.from("leads").insert(leadPayload);
-        } catch {
-          // silent fallback
-        }
       }
 
       setIsDone(true);

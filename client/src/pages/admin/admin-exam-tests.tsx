@@ -1044,7 +1044,7 @@ export default function AdminExamTests() {
   const handleEditTest = async (testId: string) => {
     setLoading(true);
     try {
-      const { data: testData } = await supabase.from('exam_tests').select('*, exam_programs(name)').eq('id', testId).single();
+      const { data: testData } = await supabase.from('exam_tests').select('*, exam_programs(name)').eq('id', testId).maybeSingle();
       if (!testData) return;
       
       const { data: sectionsData } = await supabase.from('exam_test_sections').select('*').eq('test_id', testId);

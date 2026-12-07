@@ -86,3 +86,8 @@ CREATE POLICY "Allow authenticated delete cohort_leads"
   ON public.cohort_leads FOR DELETE
   TO authenticated
   USING (private.is_admin());
+
+-- 6. Ensure anon & authenticated have INSERT grants for telemetry and public lead capture (prevents 42501 permission denied)
+GRANT INSERT ON public.final15_events TO anon, authenticated;
+GRANT INSERT ON public.final15_free_leads TO anon, authenticated;
+GRANT INSERT ON public.cohort_leads TO anon, authenticated;
