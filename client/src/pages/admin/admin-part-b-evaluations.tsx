@@ -1003,20 +1003,48 @@ export default function AdminPartBEvaluations() {
       setRetryingSignedUrl(true);
       const currentResp = responses[currentQIndex];
 
-      // 1. First, search if any file exists in this attempt's storage folder
+      // 1. First, try generating a direct signed URL from the existing path (works even for private buckets)
+      let storagePath = '';
+      if (urlToRecover.includes('/candidate-submissions/')) {
+        storagePath = urlToRecover.split('/candidate-submissions/')[1];
+      } else if (urlToRecover.startsWith('submissions/')) {
+        storagePath = urlToRecover;
+      }
+
+      if (storagePath) {
+        storagePath = decodeURIComponent(storagePath.split('?')[0]);
+        const { data: signedData } = await supabase.storage
+          .from('candidate-submissions')
+          .createSignedUrl(storagePath, 7200);
+
+        if (signedData?.signedUrl) {
+          setResolvedUrlOverride(signedData.signedUrl);
+          setImageError(false);
+          setImageLoading(true);
+          return;
+        }
+      }
+
+      // 2. Fallback: search if any file exists in this attempt's storage folder and generate a signed URL
       if (evaluatingAttempt?.id) {
         const { data: listData } = await supabase.storage
           .from('candidate-submissions')
           .list(`submissions/${evaluatingAttempt.id}`);
 
         if (listData && listData.length > 0) {
-          // Look for question ID match or any valid image
           const qMatch = listData.find(f => currentResp && f.name.includes(currentResp.question_id));
           const targetFile = qMatch || listData[0];
           if (targetFile) {
+            const matchedPath = `submissions/${evaluatingAttempt.id}/${targetFile.name}`;
+            const { data: signedFallback } = await supabase.storage
+              .from('candidate-submissions')
+              .createSignedUrl(matchedPath, 7200);
+
             const { data: { publicUrl } } = supabase.storage
               .from('candidate-submissions')
-              .getPublicUrl(`submissions/${evaluatingAttempt.id}/${targetFile.name}`);
+              .getPublicUrl(matchedPath);
+
+            const usableUrl = signedFallback?.signedUrl || publicUrl;
 
             if (currentResp) {
               await supabase.from('exam_responses').update({
@@ -1028,34 +1056,12 @@ export default function AdminPartBEvaluations() {
               setResponses(updated);
             }
 
-            setResolvedUrlOverride(publicUrl);
+            setResolvedUrlOverride(usableUrl);
             setImageError(false);
-            setImageLoading(false);
+            setImageLoading(true);
             toast({ title: "Found in Storage!", description: `Linked file: ${targetFile.name}` });
             return;
           }
-        }
-      }
-
-      // 2. Direct signed URL attempt for path
-      let storagePath = '';
-      if (urlToRecover.includes('/candidate-submissions/')) {
-        storagePath = urlToRecover.split('/candidate-submissions/')[1];
-      } else if (urlToRecover.startsWith('submissions/')) {
-        storagePath = urlToRecover;
-      }
-      
-      if (storagePath) {
-        storagePath = storagePath.split('?')[0];
-        const { data } = await supabase.storage
-          .from('candidate-submissions')
-          .createSignedUrl(storagePath, 7200);
-
-        if (data?.signedUrl) {
-          setResolvedUrlOverride(data.signedUrl);
-          setImageError(false);
-          setImageLoading(true);
-          return;
         }
       }
 
