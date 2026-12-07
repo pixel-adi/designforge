@@ -2055,7 +2055,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
             .upload(filePath, blob, { 
               contentType: 'image/jpeg',
               cacheControl: '3600',
-              upsert: true 
+              upsert: false 
             });
 
           if (uploadError) {

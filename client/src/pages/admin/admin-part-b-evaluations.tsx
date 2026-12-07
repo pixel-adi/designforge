@@ -2896,6 +2896,22 @@ export default function AdminPartBEvaluations() {
                                  </a>
                                 </div>
                              </div>
+                           ) : /\.pdf($|\?)/i.test(displayUrl) ? (
+                             <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-2">
+                               <iframe
+                                 src={displayUrl}
+                                 title={`Candidate Submission PDF Page ${selectedFileIndex + 1}`}
+                                 className="w-full h-[520px] rounded-lg border border-black/10"
+                               />
+                               <a
+                                 href={displayUrl}
+                                 target="_blank"
+                                 rel="noreferrer"
+                                 className="text-xs font-semibold text-primary hover:underline"
+                               >
+                                 Open PDF in New Tab
+                               </a>
+                             </div>
                            ) : (
                              <div className="w-full h-full flex items-center justify-center p-2 overflow-auto">
                                 <img
