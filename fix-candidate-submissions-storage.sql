@@ -27,6 +27,7 @@ DROP POLICY IF EXISTS "Candidates can read own submissions 1obzjod_0" ON storage
 DROP POLICY IF EXISTS "Public Read Candidate Submissions" ON storage.objects;
 
 -- 3. Scoped SELECT policy for authenticated staff to list attempt files
+DROP POLICY IF EXISTS "Admin List Candidate Submissions" ON storage.objects;
 CREATE POLICY "Admin List Candidate Submissions"
 ON storage.objects FOR SELECT
 TO authenticated
@@ -36,7 +37,7 @@ USING (
     auth.jwt()->>'email' LIKE '%@designforge.co.in'
     OR EXISTS (
       SELECT 1 FROM public.staff_users 
-      WHERE auth_user_id = auth.uid() AND role IN ('admin', 'sme')
+      WHERE auth_user_id = auth.uid() AND role IN ('admin', 'sme', 'mentor')
     )
   )
 );

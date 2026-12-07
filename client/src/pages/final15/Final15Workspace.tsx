@@ -250,7 +250,7 @@ export default function Final15Workspace() {
           cand?.id
             ? supabase
                 .from("exam_attempts")
-                .select("part_a_score, total_score, status")
+                .select("score_part_a, total_part_a, total_score, status")
                 .eq("candidate_id", cand.id)
                 .eq("status", "completed")
                 .limit(10)
@@ -273,8 +273,13 @@ export default function Final15Workspace() {
         const mockAttempts = mockAttemptsRes.data;
         if (mockAttempts && mockAttempts.length > 0) {
           const validScores = mockAttempts
-            .map((m: any) => Number(m.part_a_score))
-            .filter((n: number) => !isNaN(n) && n > 0);
+            .map((m: any) => {
+              const s = Number(m.score_part_a);
+              const tot = Number(m.total_part_a);
+              if (!isNaN(s) && !isNaN(tot) && tot > 0) return Math.min(100, (s / tot) * 100);
+              return null;
+            })
+            .filter((n: number | null): n is number => n !== null);
           resolvedMockEvidence = {
             totalMockAttempts: mockAttempts.length,
             avgPartAPercent:

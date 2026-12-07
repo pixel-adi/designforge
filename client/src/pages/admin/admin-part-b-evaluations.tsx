@@ -651,7 +651,7 @@ export default function AdminPartBEvaluations() {
           .from('candidate-submissions')
           .upload(filePath, blob, {
             contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}`,
-            upsert: true
+            upsert: false
           });
 
         if (!uploadError) {
@@ -868,7 +868,7 @@ export default function AdminPartBEvaluations() {
           .from('candidate-submissions')
           .upload(filePath, file, {
             contentType: file.type || 'image/jpeg',
-            upsert: true
+            upsert: false
           });
 
         if (uploadError) throw uploadError;
@@ -953,18 +953,19 @@ export default function AdminPartBEvaluations() {
 
         let uploadRes = await supabase.storage
           .from('question-media')
-          .upload(filePath, file, { contentType: file.type || 'image/jpeg', upsert: true });
+          .upload(filePath, file, { contentType: file.type || 'image/jpeg', upsert: false });
 
         let publicUrl = '';
         if (!uploadRes.error) {
           publicUrl = supabase.storage.from('question-media').getPublicUrl(filePath).data.publicUrl;
         } else {
-          // Fallback to candidate-submissions bucket
+          // Fallback to candidate-submissions bucket under submissions/ folder
+          const subPath = `submissions/${filePath}`;
           const fallbackRes = await supabase.storage
             .from('candidate-submissions')
-            .upload(filePath, file, { contentType: file.type || 'image/jpeg', upsert: true });
+            .upload(subPath, file, { contentType: file.type || 'image/jpeg', upsert: false });
           if (fallbackRes.error) throw fallbackRes.error;
-          publicUrl = supabase.storage.from('candidate-submissions').getPublicUrl(filePath).data.publicUrl;
+          publicUrl = supabase.storage.from('candidate-submissions').getPublicUrl(subPath).data.publicUrl;
         }
 
         newUrls.push(publicUrl);
