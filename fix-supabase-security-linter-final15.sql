@@ -132,3 +132,68 @@ CREATE POLICY "Users manage own final15 tracker days"
   TO authenticated
   USING ((select auth.uid()) = user_id)
   WITH CHECK ((select auth.uid()) = user_id);
+
+-- 9. Admin-only RPC returning first-time non-registered users who completed Final 15 as a guest and signed up
+CREATE OR REPLACE FUNCTION public.get_final15_free_leads()
+RETURNS TABLE (
+  id UUID,
+  name TEXT,
+  email TEXT,
+  phone TEXT,
+  track TEXT,
+  stream TEXT,
+  utm_source TEXT,
+  utm_campaign TEXT,
+  source TEXT,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+BEGIN
+  IF NOT private.is_admin() THEN
+    RAISE EXCEPTION 'Admin access required';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    a.id,
+    COALESCE(NULLIF(trim(c.name), ''), NULLIF(trim(a.answers->>'A00'), ''), NULLIF(trim(u.raw_user_meta_data->>'full_name'), ''), 'Student')::TEXT AS name,
+    COALESCE(NULLIF(trim(c.email), ''), u.email, '')::TEXT AS email,
+    COALESCE(NULLIF(trim(c.phone), ''), '')::TEXT AS phone,
+    a.track::TEXT AS track,
+    COALESCE(a.answers->>'A01b', 'Open / Exploring multiple')::TEXT AS stream,
+    NULL::TEXT AS utm_source,
+    NULL::TEXT AS utm_campaign,
+    'Final 15 Guest -> Signup'::TEXT AS source,
+    a.submitted_at AS created_at
+  FROM public.final15_attempts a
+  LEFT JOIN public.exam_candidates c ON c.auth_user_id = a.user_id
+  LEFT JOIN auth.users u ON u.id = a.user_id
+  WHERE a.idempotency_key LIKE '%-migrated-%'
+    AND COALESCE(c.access_level, 'free') NOT IN ('focus_batch', 'materials_only')
+
+  UNION ALL
+
+  SELECT
+    f.id,
+    f.name,
+    f.email,
+    f.phone,
+    f.track,
+    f.stream,
+    f.utm_source,
+    f.utm_campaign,
+    COALESCE(f.source, '/final15')::TEXT AS source,
+    f.created_at
+  FROM public.final15_free_leads f
+
+  ORDER BY created_at DESC
+  LIMIT 500;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_final15_free_leads() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_final15_free_leads() TO authenticated;

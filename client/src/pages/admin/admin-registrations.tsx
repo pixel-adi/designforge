@@ -114,13 +114,19 @@ export default function AdminRegistrations() {
   const fetchFinal15Leads = async () => {
     setLoadingFinal15(true);
     try {
-      const { data, error } = await supabase
-        .from("final15_free_leads")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(500);
+      const { data: rpcData, error: rpcErr } = await supabase.rpc("get_final15_free_leads");
 
-      let dbRows: any[] = !error && data ? data.map((r: any) => ({ ...r, _is_local: false })) : [];
+      let dbRows: any[] = [];
+      if (!rpcErr && Array.isArray(rpcData)) {
+        dbRows = rpcData.map((r: any) => ({ ...r, _is_local: false }));
+      } else {
+        const { data, error } = await supabase
+          .from("final15_free_leads")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(500);
+        dbRows = !error && data ? data.map((r: any) => ({ ...r, _is_local: false })) : [];
+      }
       let localRows: any[] = [];
       try {
         const stored = JSON.parse(localStorage.getItem("df_final15_free_leads") || "[]");
