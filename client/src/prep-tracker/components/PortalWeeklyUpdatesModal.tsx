@@ -23,10 +23,33 @@ export interface WeeklyRelease {
 
 export const PORTAL_RELEASES: WeeklyRelease[] = [
   {
+    version: 'v2.14.0',
+    weekLabel: 'Final 15: 22 NID Streams, Multi-Select & Exam Review Fix',
+    releaseDate: 'Tue 08 Dec 2026',
+    isLatest: true,
+    items: [
+      {
+        type: 'feature',
+        title: 'All 22 Official NID Streams (Including New Media Design & SDM)',
+        description: 'Updated the Final 15 diagnostic with the complete 22-discipline NID list—including New Media Design and Strategic Design Management (SDM)—and enabled multi-select so your 15-day briefs blend across all your chosen disciplines.',
+      },
+      {
+        type: 'feature',
+        title: '4-Step Studio Session Flow & Focus Batch Calibration',
+        description: 'Every day in the 15-Day Tracker now follows a clear 4-step studio flow (Warm-Up → Main Studio Brief → Support/Audit → Wrap-Up) with Focus Batch evaluation sync.',
+      },
+      {
+        type: 'fix',
+        title: 'In-App Exam Review Lightbox & Faster Portal Loading',
+        description: 'Fixed "View Full" on Part B sketches inside Exam Review with an in-app fullscreen lightbox (supporting images and PDFs), plus instant portal caching and faster navigation.',
+      },
+    ],
+  },
+  {
     version: 'v2.13.0',
     weekLabel: 'Designforge Final 15 — Personalised 15-Day Study Plan',
     releaseDate: 'Fri 04 Dec 2026',
-    isLatest: true,
+    isLatest: false,
     items: [
       {
         type: 'feature',
