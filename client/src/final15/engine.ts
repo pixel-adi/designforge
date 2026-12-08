@@ -295,52 +295,115 @@ const STREAM_BRIEFS = {
   ],
 };
 
-export function getStreamStrategy(streamRaw?: string): StreamStrategy {
-  const stream = (streamRaw || "").trim() || "Open / Exploring multiple";
-  const lower = stream.toLowerCase();
+export function parseMultiChoice(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(" || ")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function getSingleStreamStrategy(singleStream: string): StreamStrategy {
+  const lower = singleStream.toLowerCase();
 
   if (lower.includes("product") || lower.includes("furniture") || lower.includes("transportation") || lower.includes("toy")) {
     return {
-      stream,
+      stream: singleStream,
       groupLabel: "3D Form, Ergonomics & Mechanism",
-      focusCue: `Prioritise exploded views, hand-scale ergonomics, and physical joinery tailored to ${stream}.`,
+      focusCue: `Prioritise exploded views, hand-scale ergonomics, and physical joinery tailored to ${singleStream}.`,
       boosts: { visual: 1.25, ideation: 1.2, decode: 1.1 },
       dailyBriefs: STREAM_BRIEFS.product,
     };
   }
-  if (lower.includes("communication") || lower.includes("animation") || lower.includes("graphic") || lower.includes("film")) {
+  if (
+    lower.includes("communication") ||
+    lower.includes("animation") ||
+    lower.includes("graphic") ||
+    lower.includes("film") ||
+    lower.includes("photography") ||
+    lower.includes("new media") ||
+    lower.includes("digital game")
+  ) {
     return {
-      stream,
-      groupLabel: "Visual Narrative & Hierarchy",
-      focusCue: `Prioritise 3-second visual hierarchy, expressive human gestures, and sequential clarity for ${stream}.`,
+      stream: singleStream,
+      groupLabel: "Visual Narrative, Media & Hierarchy",
+      focusCue: `Prioritise 3-second visual hierarchy, interactive/sequential storytelling, and expressive framing for ${singleStream}.`,
       boosts: { communication: 1.25, visual: 1.2, ideation: 1.15 },
       dailyBriefs: STREAM_BRIEFS.visual,
     };
   }
-  if (lower.includes("interaction") || lower.includes("information") || lower.includes("universal")) {
+  if (
+    lower.includes("interaction") ||
+    lower.includes("information") ||
+    lower.includes("universal") ||
+    lower.includes("strategic design") ||
+    lower.includes("sdm") ||
+    lower.includes("design trends") ||
+    lower.includes("design education")
+  ) {
     return {
-      stream,
-      groupLabel: "Systems, Flows & Accessibility",
-      focusCue: `Prioritise stakeholder logic, accessible touchpoints, and clear process diagrams for ${stream}.`,
-      boosts: { decode: 1.25, communication: 1.2, reasoning: 1.1 },
+      stream: singleStream,
+      groupLabel: "Systems, Strategy & Experience",
+      focusCue: `Prioritise stakeholder logic, systems framing, accessible touchpoints, and clear process diagrams for ${singleStream}.`,
+      boosts: { decode: 1.25, communication: 1.2, reasoning: 1.15 },
       dailyBriefs: STREAM_BRIEFS.systems,
     };
   }
-  if (lower.includes("ceramic") || lower.includes("textile") || lower.includes("exhibition")) {
+  if (
+    lower.includes("ceramic") ||
+    lower.includes("textile") ||
+    lower.includes("exhibition") ||
+    lower.includes("apparel") ||
+    lower.includes("lifestyle") ||
+    lower.includes("retail")
+  ) {
     return {
-      stream,
+      stream: singleStream,
       groupLabel: "Materiality, Tactile Form & Space",
-      focusCue: `Prioritise material honesty, craft joinery, and tactile user interaction for ${stream}.`,
+      focusCue: `Prioritise material honesty, craft/spatial joinery, and tactile user interaction for ${singleStream}.`,
       boosts: { awareness: 1.2, visual: 1.2, communication: 1.1 },
       dailyBriefs: STREAM_BRIEFS.craft,
     };
   }
   return {
-    stream,
+    stream: singleStream,
     groupLabel: "Balanced Design Foundation",
     focusCue: "Balance constraint decoding, diverse ideation, crisp 3/4 sketches, and timed completion.",
     boosts: {},
     dailyBriefs: STREAM_BRIEFS.general,
+  };
+}
+
+export function getStreamStrategy(streamRaw?: string): StreamStrategy {
+  const selections = parseMultiChoice(streamRaw);
+  if (selections.length === 0) {
+    return getSingleStreamStrategy("Open / Exploring multiple");
+  }
+  if (selections.length === 1) {
+    return getSingleStreamStrategy(selections[0]);
+  }
+
+  const strategies = selections.map(getSingleStreamStrategy);
+  const blendedBoosts: Partial<Record<SkillKey, number>> = {};
+  for (const st of strategies) {
+    for (const [k, v] of Object.entries(st.boosts) as Array<[SkillKey, number]>) {
+      blendedBoosts[k] = Math.max(blendedBoosts[k] ?? 1.0, v);
+    }
+  }
+
+  const interleavedBriefs: string[] = [];
+  for (let i = 0; i < 15; i++) {
+    const strat = strategies[i % strategies.length];
+    interleavedBriefs.push(strat.dailyBriefs[i % strat.dailyBriefs.length]);
+  }
+
+  const displayLabel = selections.length <= 2 ? selections.join(" + ") : `${selections[0]} + ${selections.length - 1} more`;
+  return {
+    stream: selections.join(" || "),
+    groupLabel: `Multi-Stream (${displayLabel})`,
+    focusCue: `Alternating studio briefs across ${selections.join(", ")} while strengthening your core bottlenecks.`,
+    boosts: blendedBoosts,
+    dailyBriefs: interleavedBriefs,
   };
 }
 
@@ -494,8 +557,8 @@ export function evaluateFinal15(
   }
 
   for (const rule of FINAL15_RULES) {
-    const ans = answers[rule.q];
-    if (!ans || ans !== rule.choice) continue;
+    const selectedChoices = parseMultiChoice(answers[rule.q]);
+    if (selectedChoices.length === 0 || !selectedChoices.includes(rule.choice)) continue;
     const bucket = acc[rule.skill];
     bucket.weightedSum += rule.delta * rule.weight;
     bucket.weightSum += rule.weight;
@@ -646,12 +709,18 @@ export function evaluateFinal15(
   const weekendMinutes = Math.max(40, Math.round((rawWeekend * loadFactor) / 5) * 5);
   const backupMinutes = parseMinutes(answers["A18"], 20);
 
-  const obstacleKey = answers["A17"] && FINAL15_CONSTRAINTS[answers["A17"]] ? answers["A17"] : "Nothing predictable";
+  const selectedObstacles = parseMultiChoice(answers["A17"]);
+  const obstacleKey =
+    selectedObstacles.find((o) => FINAL15_CONSTRAINTS[o]) || "Nothing predictable";
   const [obstacleTitle, obstacleStrategy, ifThenPlan] = FINAL15_CONSTRAINTS[obstacleKey];
-  const circumstance =
-    answers["A16"] && answers["A16"] !== "None currently" && answers["A16"] !== "Prefer not to say"
-      ? answers["A16"]
-      : null;
+  const selectedCircumstances = parseMultiChoice(answers["A16"]).filter(
+    (c) => c !== "None currently" && c !== "Prefer not to say"
+  );
+  const circumstance = selectedCircumstances.length > 0 ? selectedCircumstances.join(", ") : null;
+
+  const selectedLogistics = parseMultiChoice(answers["A31"]).filter(
+    (l) => l !== "All essentials handled" && l !== "Prefer not to say"
+  );
 
   const personal: PersonalAdjustments = {
     displayName,
@@ -666,10 +735,7 @@ export function evaluateFinal15(
     obstacleStrategy,
     ifThenPlan,
     recoveryTool: answers["A19"] || "A small achievable task",
-    unresolvedLogistics:
-      answers["A31"] && answers["A31"] !== "All essentials handled" && answers["A31"] !== "Prefer not to say"
-        ? answers["A31"]
-        : null,
+    unresolvedLogistics: selectedLogistics.length > 0 ? selectedLogistics.join(", ") : null,
     learningPreference: answers["A20"] || "Solving then feedback",
     studentGoal: (answers["A21"] || "").trim(),
     practiceEvidence: (answers["A22"] || "").trim(),
@@ -774,7 +840,8 @@ export function evaluateFinal15(
   const maintSkill: SkillKey = strengths[0]?.skill || (track === "B.Des" ? "visual" : "communication");
   const maintEx = selectExerciseForSkill(maintSkill, track, "maintenance");
   const reviewEx = selectExerciseForSkill("review", track, "corrective");
-  const qbStream = streamStrategy.stream !== "Open / Exploring multiple" ? streamStrategy.stream : undefined;
+  const primaryStream = parseMultiChoice(streamStrategy.stream)[0];
+  const qbStream = primaryStream && primaryStream !== "Open / Exploring multiple" ? primaryStream : undefined;
 
   const maintVariants = [
     {

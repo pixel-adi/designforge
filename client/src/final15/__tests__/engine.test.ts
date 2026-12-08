@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { buildFallbackReport, evaluateFinal15 } from "../engine";
+import { FINAL15_QUESTIONS } from "../spec";
 
 function runTests() {
   // 1. Missing evidence stays null (never penalized)
@@ -112,6 +113,25 @@ function runTests() {
   assert.ok(enriched.skills.visual.mockCorroboration?.includes("50%"));
   assert.ok(enriched.skills.communication.mockCorroboration?.includes("40%"));
   assert.ok(enriched.skills.execution.mockCorroboration?.includes("48%"));
+
+  // 7. Verify all 22 official NID streams & multi-select diagnostic evaluation
+  const streamQ = FINAL15_QUESTIONS.find((q) => q.id === "A01b")!;
+  assert.equal(streamQ.kind, "multi");
+  assert.equal(streamQ.options.length, 22);
+  assert.ok(streamQ.options.includes("New Media Design"));
+  assert.ok(streamQ.options.includes("Strategic Design Management (SDM)"));
+
+  const multi = evaluateFinal15({
+    A00: "Kabir",
+    A01: "M.Des",
+    A01b: "New Media Design || Strategic Design Management (SDM)",
+    A08: "Perspective or proportion || Mechanism is unclear",
+    A16: "School or coursework || Job or commute",
+    A02: "90 min",
+    A03: "2 hours",
+  });
+  assert.equal(multi.personal.circumstance, "School or coursework, Job or commute");
+  assert.ok(multi.skills.visual.negativeReasons.length >= 2);
 
   console.log("All Final 15 engine tests passed!");
 }

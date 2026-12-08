@@ -139,6 +139,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
   // Part Locks
   const [showPartBLockedModal, setShowPartBLockedModal] = useState(false);
   const [partBWaitMins, setPartBWaitMins] = useState(0);
+  const [previewReviewImage, setPreviewReviewImage] = useState<{ url: string; title: string } | null>(null);
 
   // Attempt & High-Performance Batched Auto-Save State
   const [attemptId, setAttemptId] = useState<string | null>(null);
@@ -3283,27 +3284,46 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
                                 )}
                               </div>
                               <div className="my-auto py-2 flex items-center justify-center w-full max-h-[100px] overflow-hidden">
-                                {isImg ? (
-                                  <img 
-                                    src={url} 
-                                    alt={`Submission Page ${imgIdx + 1}`} 
-                                    className="max-h-24 max-w-full object-contain rounded cursor-pointer hover:scale-105 transition-transform" 
-                                    onClick={() => window.open(url, '_blank')} 
-                                  />
-                                ) : (
-                                  <FileCheck2 className="w-10 h-10 text-primary" />
-                                )}
+                                {(() => {
+                                  const trimmedUrl = (url || '').trim();
+                                  const cleanRel = trimmedUrl.replace(/^(\/?candidate-submissions\/|\/)/, '');
+                                  const safeUrl =
+                                    trimmedUrl.startsWith('data:') || trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')
+                                      ? trimmedUrl
+                                      : cleanRel.startsWith('submissions/')
+                                      ? `${import.meta.env.VITE_SUPABASE_URL || 'https://tbacsyjfbwaqobtmbwdr.supabase.co'}/storage/v1/object/public/candidate-submissions/${cleanRel}`
+                                      : trimmedUrl;
+                                  return isImg ? (
+                                    <img 
+                                      src={safeUrl} 
+                                      alt={`Submission Page ${imgIdx + 1}`} 
+                                      className="max-h-24 max-w-full object-contain rounded cursor-pointer hover:scale-105 transition-transform" 
+                                      onClick={() => setPreviewReviewImage({ url: safeUrl, title: displayName })} 
+                                    />
+                                  ) : (
+                                    <FileCheck2 className="w-10 h-10 text-primary" />
+                                  );
+                                })()}
                               </div>
                               <div className="w-full flex items-center justify-between border-t border-black/5 pt-1.5 mt-1 text-[11px]">
                                 <p className="font-medium text-foreground/70 truncate max-w-[120px]">{displayName}</p>
-                                <a 
-                                  href={url} 
-                                  target="_blank" 
-                                  rel="noreferrer" 
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const trimmedUrl = (url || '').trim();
+                                    const cleanRel = trimmedUrl.replace(/^(\/?candidate-submissions\/|\/)/, '');
+                                    const safeUrl =
+                                      trimmedUrl.startsWith('data:') || trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')
+                                        ? trimmedUrl
+                                        : cleanRel.startsWith('submissions/')
+                                        ? `${import.meta.env.VITE_SUPABASE_URL || 'https://tbacsyjfbwaqobtmbwdr.supabase.co'}/storage/v1/object/public/candidate-submissions/${cleanRel}`
+                                        : trimmedUrl;
+                                    setPreviewReviewImage({ url: safeUrl, title: displayName });
+                                  }}
                                   className="text-primary hover:underline font-semibold"
                                 >
                                   View Full ↗
-                                </a>
+                                </button>
                               </div>
                             </div>
                           );
@@ -3847,6 +3867,49 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
           <DialogFooter className="mt-2">
             <Button onClick={() => setShowPartBLockedModal(false)} className="w-full font-bold bg-orange-600 text-white hover:bg-orange-700">
               Understood
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Review Full Image Lightbox Modal */}
+      <Dialog open={Boolean(previewReviewImage)} onOpenChange={(open) => !open && setPreviewReviewImage(null)}>
+        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-[#262626] truncate pr-6">
+              {previewReviewImage?.title || "Submission Preview"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 overflow-auto flex items-center justify-center bg-[#FAFAFA] rounded-xl border border-black/5 p-3 min-h-[300px]">
+            {previewReviewImage && (
+              /\.pdf($|\?)/i.test(previewReviewImage.url) ? (
+                <iframe
+                  src={previewReviewImage.url}
+                  title={previewReviewImage.title}
+                  className="w-full h-[70vh] rounded-lg border border-black/10"
+                />
+              ) : (
+                <img
+                  src={previewReviewImage.url}
+                  alt={previewReviewImage.title}
+                  className="max-h-[72vh] w-auto max-w-full object-contain rounded-lg"
+                />
+              )
+            )}
+          </div>
+          <DialogFooter className="flex items-center justify-between sm:justify-between gap-2 pt-2">
+            {previewReviewImage && !previewReviewImage.url.startsWith("data:") ? (
+              <a
+                href={previewReviewImage.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Open in New Tab ↗
+              </a>
+            ) : <span />}
+            <Button variant="outline" size="sm" onClick={() => setPreviewReviewImage(null)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -11,6 +11,7 @@ import {
   evaluateFinal15,
   Final15Report,
   MockEvidenceSummary,
+  parseMultiChoice,
   PlannedDay,
 } from "@/final15/engine";
 import { FINAL15_QUESTIONS, FINAL15_SKILLS, SkillKey } from "@/final15/spec";
@@ -1060,30 +1061,59 @@ export default function Final15Workspace() {
                         <span className="text-primary mr-1.5">{q.id}.</span>
                         {q.question}
                       </p>
-                      {q.optional && (
-                        <span className="text-[10px] font-semibold bg-black/5 text-foreground/60 px-2 py-0.5 rounded-full shrink-0">
-                          Optional
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {q.kind === "multi" && (
+                          <span className="text-[10px] font-bold bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+                            Select one or more
+                          </span>
+                        )}
+                        {q.optional && (
+                          <span className="text-[10px] font-semibold bg-black/5 text-foreground/60 px-2 py-0.5 rounded-full">
+                            Optional
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {q.helperText && <p className="text-xs text-foreground/55">{q.helperText}</p>}
 
-                    {q.kind === "single" ? (
+                    {q.kind === "single" || q.kind === "multi" ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {q.options.map((opt) => {
-                          const selected = answers[q.id] === opt;
+                          const selectedList = q.kind === "multi" ? parseMultiChoice(answers[q.id]) : [];
+                          const selected = q.kind === "multi" ? selectedList.includes(opt) : answers[q.id] === opt;
+                          const handleSelect = () => {
+                            if (q.kind === "multi") {
+                              const nextList = selected
+                                ? selectedList.filter((item) => item !== opt)
+                                : [...selectedList, opt];
+                              handleAnswerChange(q.id, nextList.join(" || "));
+                            } else {
+                              handleAnswerChange(q.id, opt);
+                            }
+                          };
                           return (
                             <button
                               key={opt}
                               type="button"
-                              onClick={() => handleAnswerChange(q.id, opt)}
-                              className={`text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
+                              onClick={handleSelect}
+                              className={`text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all flex items-center gap-2.5 ${
                                 selected
                                   ? "bg-primary/10 border-primary text-primary font-bold"
                                   : "bg-[#FAFAFA] border-black/10 hover:bg-black/5 text-[#262626]"
                               }`}
                             >
-                              {opt}
+                              {q.kind === "multi" && (
+                                <span
+                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 text-[10px] ${
+                                    selected
+                                      ? "bg-primary border-primary text-white"
+                                      : "bg-white border-black/20"
+                                  }`}
+                                >
+                                  {selected ? "✓" : ""}
+                                </span>
+                              )}
+                              <span>{opt}</span>
                             </button>
                           );
                         })}
