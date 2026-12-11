@@ -2229,7 +2229,7 @@ export default function AdminPartBEvaluations() {
                     const prog = t.exam_programs?.name || (t.program_format === 'bachelors' ? 'B.Des' : t.program_format === 'masters' ? 'M.Des' : 'All');
                     return (
                       <option key={t.id} value={t.id}>
-                        {t.title} • {isFocus ? 'Focus Batch' : 'Generic'} ({prog})
+                        {t.test_code ? `[${t.test_code}] ` : ''}{t.title} • {isFocus ? 'Focus Batch' : 'Generic'} ({prog})
                       </option>
                     );
                   })}
@@ -2478,7 +2478,13 @@ export default function AdminPartBEvaluations() {
                   <span>Student Submission Preview • Attempt #{proxyExistingAttempt?.attempt_number || 1}</span>
                 </DialogTitle>
                 <DialogDescription className="text-xs text-amber-900/70 mt-0.5">
-                  Reviewing current database records for {proxySelectedCandidate?.name} ({proxyTests.find((t: any) => t.id === proxySelectedTestId)?.title || proxySelectedTestId}).
+                  {(() => {
+                    const previewTest = proxyTests.find((t: any) => t.id === proxySelectedTestId);
+                    const previewLabel = previewTest
+                      ? `${previewTest.test_code ? `[${previewTest.test_code}] ` : ''}${previewTest.title}`
+                      : proxySelectedTestId;
+                    return `Reviewing current database records for ${proxySelectedCandidate?.name} (${previewLabel}).`;
+                  })()}
                 </DialogDescription>
               </div>
             </DialogHeader>
