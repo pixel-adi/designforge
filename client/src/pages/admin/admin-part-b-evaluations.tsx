@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { sanitizeHtml, cleanPlainText } from "@/lib/sanitize";
 import { roundScore, formatScore, resolvePartBMaxMarks } from "@/lib/utils";
 import { evaluatePartBWithAI, evaluatePartBWithGemini, getAISettings, countWords } from "@/lib/geminiEvaluation";
+import { isHeicFile, convertHeicBlobToJpeg } from "@/lib/heicConvert";
 
 const PAGE_SIZE = 100;
 
@@ -186,6 +187,7 @@ export default function AdminPartBEvaluations() {
   const [rotation, setRotation] = useState(0);
   const [imageLoading, setImageLoading] = useState(true);
   const [imageError, setImageError] = useState(false);
+  const [imageErrorReason, setImageErrorReason] = useState<string | null>(null);
   const [resolvedUrlOverride, setResolvedUrlOverride] = useState<string | null>(null);
   const [retryingSignedUrl, setRetryingSignedUrl] = useState(false);
   const [adminUploading, setAdminUploading] = useState(false);
@@ -832,6 +834,7 @@ export default function AdminPartBEvaluations() {
     setRotation(0);
     setImageLoading(true);
     setImageError(false);
+    setImageErrorReason(null);
     setResolvedUrlOverride(null);
     setSelectedQuestionMediaIndex(0);
 
@@ -913,6 +916,7 @@ export default function AdminPartBEvaluations() {
       setSelectedFileIndex(newUrls.length - 1);
       setResolvedUrlOverride(newUrls[newUrls.length - 1]);
       setImageError(false);
+      setImageErrorReason(null);
       setImageLoading(false);
 
       toast({ 
@@ -1000,8 +1004,10 @@ export default function AdminPartBEvaluations() {
   };
 
   const attemptSignedUrlRecovery = async (urlToRecover: string) => {
+    let detectedReason: string | null = null;
     try {
       setRetryingSignedUrl(true);
+      setImageErrorReason(null);
       const currentResp = responses[currentQIndex];
 
       // 1. First, try generating a direct signed URL from the existing path (works even for private buckets)
@@ -1012,6 +1018,8 @@ export default function AdminPartBEvaluations() {
         storagePath = urlToRecover;
       }
 
+      let candidateUrl = urlToRecover;
+      let hasNewSignedUrl = false;
       if (storagePath) {
         storagePath = decodeURIComponent(storagePath.split('?')[0]);
         const { data: signedData } = await supabase.storage
@@ -1019,24 +1027,65 @@ export default function AdminPartBEvaluations() {
           .createSignedUrl(storagePath, 7200);
 
         if (signedData?.signedUrl) {
-          setResolvedUrlOverride(signedData.signedUrl);
-          setImageError(false);
-          setImageLoading(true);
-          return;
+          candidateUrl = signedData.signedUrl;
+          hasNewSignedUrl = true;
         }
       }
 
-      // 2. Fallback: search if any file exists in this attempt's storage folder and generate a signed URL
-      if (evaluatingAttempt?.id) {
+      // Probe HTTP status & content-type; auto-convert HEIC/HEIF if needed
+      if (candidateUrl && (candidateUrl.startsWith('http://') || candidateUrl.startsWith('https://'))) {
+        try {
+          const probeRes = await fetch(candidateUrl);
+          if (probeRes.ok) {
+            const contentType = (probeRes.headers.get('content-type') || '').toLowerCase();
+            if (isHeicFile(candidateUrl, contentType)) {
+              const rawBlob = await probeRes.blob();
+              const jpegBlob = await convertHeicBlobToJpeg(rawBlob, 0.9);
+              const objectUrl = URL.createObjectURL(jpegBlob);
+              setResolvedUrlOverride(objectUrl);
+              setImageError(false);
+              setImageErrorReason(null);
+              setImageLoading(false);
+              toast({ title: "HEIC Sketch Converted", description: "Converted iPhone HEIC image to JPEG for preview." });
+              return;
+            }
+            if (hasNewSignedUrl) {
+              setResolvedUrlOverride(candidateUrl);
+              setImageError(false);
+              setImageErrorReason(null);
+              setImageLoading(true);
+              return;
+            }
+            detectedReason = "File exists in storage, but the browser could not decode it as a standard image (corrupted or unsupported format).";
+          } else if (probeRes.status === 404) {
+            detectedReason = "File missing from storage (HTTP 404). The student's upload did not complete or was removed.";
+          } else if (probeRes.status === 403 || probeRes.status === 401) {
+            detectedReason = `Storage access denied (HTTP ${probeRes.status}). Check bucket or signed URL permissions.`;
+          } else {
+            detectedReason = `Storage returned HTTP ${probeRes.status} while loading this image.`;
+          }
+        } catch (probeErr) {
+          console.warn("Image probe failed:", probeErr);
+        }
+      }
+
+      // 2. Fallback: search storage folders for a file matching currentResp.question_id
+      const foldersToSearch = [
+        evaluatingAttempt?.id ? `submissions/${evaluatingAttempt.id}` : null,
+        evaluatingAttempt?.candidate_id ? `submissions/proxy_${evaluatingAttempt.candidate_id}` : null,
+        evaluatingAttempt?.candidate_id ? `submissions/${evaluatingAttempt.candidate_id}` : null,
+        'submissions/draft',
+      ].filter(Boolean) as string[];
+
+      for (const folder of foldersToSearch) {
         const { data: listData } = await supabase.storage
           .from('candidate-submissions')
-          .list(`submissions/${evaluatingAttempt.id}`);
+          .list(folder);
 
-        if (listData && listData.length > 0) {
-          const qMatch = listData.find(f => currentResp && f.name.includes(currentResp.question_id));
-          const targetFile = qMatch || listData[0];
+        if (listData && listData.length > 0 && currentResp?.question_id) {
+          const targetFile = listData.find(f => f.name.includes(currentResp.question_id));
           if (targetFile) {
-            const matchedPath = `submissions/${evaluatingAttempt.id}/${targetFile.name}`;
+            const matchedPath = `${folder}/${targetFile.name}`;
             const { data: signedFallback } = await supabase.storage
               .from('candidate-submissions')
               .createSignedUrl(matchedPath, 7200);
@@ -1045,20 +1094,31 @@ export default function AdminPartBEvaluations() {
               .from('candidate-submissions')
               .getPublicUrl(matchedPath);
 
-            const usableUrl = signedFallback?.signedUrl || publicUrl;
+            let usableUrl = signedFallback?.signedUrl || publicUrl;
 
-            if (currentResp) {
-              await supabase.from('exam_responses').update({
-                file_url: JSON.stringify([publicUrl])
-              }).eq('id', currentResp.id);
-
-              const updated = [...responses];
-              updated[currentQIndex] = { ...currentResp, file_url: JSON.stringify([publicUrl]) };
-              setResponses(updated);
+            if (isHeicFile(targetFile.name)) {
+              try {
+                const heicRes = await fetch(usableUrl);
+                if (heicRes.ok) {
+                  const jpegBlob = await convertHeicBlobToJpeg(await heicRes.blob(), 0.9);
+                  usableUrl = URL.createObjectURL(jpegBlob);
+                }
+              } catch (heicErr) {
+                console.warn("HEIC fallback conversion failed:", heicErr);
+              }
             }
+
+            await supabase.from('exam_responses').update({
+              file_url: JSON.stringify([publicUrl])
+            }).eq('id', currentResp.id);
+
+            const updated = [...responses];
+            updated[currentQIndex] = { ...currentResp, file_url: JSON.stringify([publicUrl]) };
+            setResponses(updated);
 
             setResolvedUrlOverride(usableUrl);
             setImageError(false);
+            setImageErrorReason(null);
             setImageLoading(true);
             toast({ title: "Found in Storage!", description: `Linked file: ${targetFile.name}` });
             return;
@@ -1066,14 +1126,16 @@ export default function AdminPartBEvaluations() {
         }
       }
 
+      setImageErrorReason(detectedReason || "No matching image file was found in cloud storage. Use 'Attach Sketch File' or Ctrl+V to attach it.");
       toast({ 
         title: "No file found in cloud", 
-        description: "Please use 'Attach / Upload Image' or paste (Ctrl+V) the sketch directly.", 
+        description: detectedReason || "Please use 'Attach Sketch File' or paste (Ctrl+V) the sketch directly.", 
         variant: "destructive" 
       });
       setImageError(true);
     } catch (e) {
       console.error("Signed URL recovery failed:", e);
+      setImageErrorReason(detectedReason || "Unexpected error while recovering image from storage.");
       setImageError(true);
     } finally {
       setRetryingSignedUrl(false);
@@ -2850,7 +2912,7 @@ export default function AdminPartBEvaluations() {
                                <AlertCircle className="w-10 h-10 text-red-500 mb-2" />
                                <h4 className="font-bold text-sm text-[#262626] mb-1">Image Could Not Be Loaded</h4>
                                <p className="text-xs text-foreground/60 mb-4">
-                                 The image URL was not accessible directly via public storage.
+                                 {imageErrorReason || "The image URL was not accessible directly via public storage."}
                                </p>
                                <div className="flex gap-2">
                                  <Button

@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { sanitizeHtml, cleanPlainText } from "@/lib/sanitize";
 import { resolvePartBMaxMarks, formatScore, isValidUuid } from "@/lib/utils";
+import { isHeicFile, convertHeicBlobToJpeg } from "@/lib/heicConvert";
 
 // Deployment Protection: Guard against Vite chunk hash invalidation during live production pushes
 if (typeof window !== "undefined") {
@@ -1966,14 +1967,25 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
   };
 
   // ---------- TASK 3: Real Supabase Storage Upload (Multi-File Support & Zero-Drop Image Compression) ----------
-  const processSubmissionImage = (file: File): Promise<{ blob: Blob; dataUrl: string; ext: string }> => {
+  const processSubmissionImage = async (file: File): Promise<{ blob: Blob; dataUrl: string; ext: string }> => {
+    let workingFile: File = file;
+    if (isHeicFile(file.name, file.type)) {
+      try {
+        const jpegBlob = await convertHeicBlobToJpeg(file, 0.9);
+        const jpgName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
+        workingFile = new File([jpegBlob], jpgName.endsWith('.jpg') ? jpgName : `${jpgName}.jpg`, { type: 'image/jpeg' });
+      } catch (heicErr) {
+        console.warn('[HEIC Convert] Failed to convert HEIC before upload:', heicErr);
+      }
+    }
+
     return new Promise((resolve) => {
       // If not an image, resolve directly with raw file
-      if (!file.type.startsWith('image/')) {
+      if (!workingFile.type.startsWith('image/')) {
         const reader = new FileReader();
-        reader.onload = () => resolve({ blob: file, dataUrl: (reader.result as string) || '', ext: file.name.split('.').pop() || 'dat' });
-        reader.onerror = () => resolve({ blob: file, dataUrl: '', ext: file.name.split('.').pop() || 'dat' });
-        reader.readAsDataURL(file);
+        reader.onload = () => resolve({ blob: workingFile, dataUrl: (reader.result as string) || '', ext: workingFile.name.split('.').pop() || 'dat' });
+        reader.onerror = () => resolve({ blob: workingFile, dataUrl: '', ext: workingFile.name.split('.').pop() || 'dat' });
+        reader.readAsDataURL(workingFile);
         return;
       }
 
@@ -2015,7 +2027,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
           }, 'image/jpeg', 0.75);
         };
         img.onerror = () => {
-          resolve({ blob: file, dataUrl: (e.target?.result as string) || '', ext: file.name.split('.').pop() || 'jpg' });
+          resolve({ blob: workingFile, dataUrl: (e.target?.result as string) || '', ext: workingFile.name.split('.').pop() || 'jpg' });
         };
         img.src = (e.target?.result as string) || '';
       };
@@ -2049,12 +2061,17 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
         try {
           const { blob, dataUrl, ext } = await processSubmissionImage(file);
           const uniqueId = crypto.randomUUID().slice(0, 8);
-          const filePath = `submissions/${attemptId || 'draft'}/${qId}_${uniqueId}.${ext}`;
+          if (!blob || blob.size === 0) {
+            throw new Error(`Processed file for ${file.name} is empty.`);
+          }
+          const folderId = attemptId || (typeof window !== 'undefined' ? localStorage.getItem('df_candidate_id') : null) || 'draft';
+          const filePath = `submissions/${folderId}/${qId}_${uniqueId}.${ext}`;
+          const resolvedContentType = blob.type || (ext.toLowerCase() === 'pdf' ? 'application/pdf' : 'image/jpeg');
 
           const { error: uploadError } = await supabase.storage
             .from('candidate-submissions')
             .upload(filePath, blob, { 
-              contentType: 'image/jpeg',
+              contentType: resolvedContentType,
               cacheControl: '3600',
               upsert: false 
             });
@@ -3465,6 +3482,9 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
                               </p>
                               <p className="text-xs text-foreground/60 mt-1 max-w-sm">
                                 You can upload JPG, PNG, PDF sketches, hold your drawing to the camera, or copy & paste directly with <kbd className="font-mono bg-white px-1.5 py-0.5 rounded border border-black/10 text-[10px] text-foreground font-semibold">Ctrl+V</kbd> / <kbd className="font-mono bg-white px-1.5 py-0.5 rounded border border-black/10 text-[10px] text-foreground font-semibold">Cmd+V</kbd>.
+                              </p>
+                              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-2.5 max-w-md font-medium">
+                                Recommended: upload clear JPG, PNG, or PDF files (iPhone users: Camera → Formats → Most Compatible; HEIC files are auto-converted).
                               </p>
                             </div>
                           </>
