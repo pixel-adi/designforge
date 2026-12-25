@@ -18,9 +18,11 @@ BEGIN
   SET media_url = REPLACE(media_url, old_url, new_url)
   WHERE media_url LIKE '%' || old_url || '%';
 
-  UPDATE public.exam_questions
-  SET reference_solution_url = REPLACE(reference_solution_url, old_url, new_url)
-  WHERE reference_solution_url LIKE '%' || old_url || '%';
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='exam_questions' AND column_name='reference_solution_url') THEN
+    UPDATE public.exam_questions
+    SET reference_solution_url = REPLACE(reference_solution_url, old_url, new_url)
+    WHERE reference_solution_url LIKE '%' || old_url || '%';
+  END IF;
 
   -- 3. Candidate avatars / profile URLs
   UPDATE public.exam_candidates
