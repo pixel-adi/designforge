@@ -66,7 +66,7 @@ const normalizeSubmissionUrl = (rawUrl: string): string => {
   }
   const cleanPath = trimmed.replace(/^(\/?candidate-submissions\/|\/)/, "");
   if (cleanPath.startsWith("submissions/")) {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "https://tbacsyjfbwaqobtmbwdr.supabase.co";
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "https://pwobypkzinssxcjaxlph.supabase.co";
     return `${supabaseUrl}/storage/v1/object/public/candidate-submissions/${cleanPath}`;
   }
   return trimmed;

@@ -15,3 +15,4 @@ seed.js
 check-db.mjs
 check-schema.mjs
 client/seed_programs.js
+.migration-tmp/

@@ -3308,7 +3308,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
                                     trimmedUrl.startsWith('data:') || trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')
                                       ? trimmedUrl
                                       : cleanRel.startsWith('submissions/')
-                                      ? `${import.meta.env.VITE_SUPABASE_URL || 'https://tbacsyjfbwaqobtmbwdr.supabase.co'}/storage/v1/object/public/candidate-submissions/${cleanRel}`
+                                      ? `${import.meta.env.VITE_SUPABASE_URL || 'https://pwobypkzinssxcjaxlph.supabase.co'}/storage/v1/object/public/candidate-submissions/${cleanRel}`
                                       : trimmedUrl;
                                   return isImg ? (
                                     <img 
@@ -3333,7 +3333,7 @@ export default function PortalTestEngine({ params }: { params?: { id: string } }
                                       trimmedUrl.startsWith('data:') || trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')
                                         ? trimmedUrl
                                         : cleanRel.startsWith('submissions/')
-                                        ? `${import.meta.env.VITE_SUPABASE_URL || 'https://tbacsyjfbwaqobtmbwdr.supabase.co'}/storage/v1/object/public/candidate-submissions/${cleanRel}`
+                                        ? `${import.meta.env.VITE_SUPABASE_URL || 'https://pwobypkzinssxcjaxlph.supabase.co'}/storage/v1/object/public/candidate-submissions/${cleanRel}`
                                         : trimmedUrl;
                                     setPreviewReviewImage({ url: safeUrl, title: displayName });
                                   }}

@@ -53,7 +53,7 @@ const normalizeSubmissionUrl = (rawUrl: string): { url: string; isDirectImage: b
   // If relative storage path e.g. submissions/... or candidate-submissions/...
   const cleanPath = trimmed.replace(/^(\/?candidate-submissions\/|\/)/, '');
   if (cleanPath.startsWith('submissions/')) {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://tbacsyjfbwaqobtmbwdr.supabase.co';
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://pwobypkzinssxcjaxlph.supabase.co';
     const publicUrl = `${supabaseUrl}/storage/v1/object/public/candidate-submissions/${cleanPath}`;
     return { url: publicUrl, isDirectImage: true, isFilenameOnly: false };
   }
@@ -73,7 +73,7 @@ const resolveQuestionMediaUrl = (rawUrl: string | null | undefined): string => {
     return trimmed;
   }
   const cleanPath = trimmed.replace(/^(\/?question-media\/|\/)/, '');
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://tbacsyjfbwaqobtmbwdr.supabase.co';
+  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://pwobypkzinssxcjaxlph.supabase.co';
   return `${supabaseUrl}/storage/v1/object/public/question-media/${cleanPath}`;
 };
 
