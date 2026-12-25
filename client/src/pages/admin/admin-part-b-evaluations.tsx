@@ -445,7 +445,7 @@ export default function AdminPartBEvaluations() {
         .from('exam_attempts')
         .select(`
           id, candidate_id, test_id, attempt_number, start_time, completed_at, status,
-          part_b_answered, part_b_evaluation_status, created_at,
+          part_b_answered, part_b_evaluation_status,
           exam_responses (
             id, question_id, file_url, answer_text, status, answer_changes
           )
@@ -2280,7 +2280,7 @@ export default function AdminPartBEvaluations() {
                             </span>
                           </div>
                           <p className="text-[11px] text-amber-900/80 mt-0.5">
-                            Submitted: {formatSubmissionDate(proxyExistingAttempt.completed_at || proxyExistingAttempt.created_at)} • {
+                            Submitted: {formatSubmissionDate(proxyExistingAttempt.completed_at || proxyExistingAttempt.start_time)} • {
                               Object.values(proxyExistingResponses).reduce((sum, r) => sum + r.fileUrls.length, 0)
                             } sketch(es) already in system
                           </p>

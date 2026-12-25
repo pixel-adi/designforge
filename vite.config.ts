@@ -43,16 +43,46 @@ export default defineConfig({
     },
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom'],
-          'vendor-gsap': ['gsap'],
-          'vendor-ui': ['@radix-ui/react-dialog', '@radix-ui/react-select', '@radix-ui/react-tooltip', '@radix-ui/react-toast'],
-          'vendor-supabase': ['@supabase/supabase-js'],
-          'vendor-form': ['react-hook-form', '@hookform/resolvers', 'zod'],
-          'vendor-lucide': ['lucide-react'],
-          'vendor-charts': ['recharts'],
-          'vendor-editor': ['react-quill-new', 'quill'],
-          'vendor-export': ['jspdf', 'jspdf-autotable', 'xlsx'],
+        manualChunks(id) {
+          if (
+            id.includes("\0commonjsHelpers") ||
+            id.includes("commonjsHelpers.js") ||
+            id.includes("preload-helper")
+          ) {
+            return "vendor-react";
+          }
+          if (!id.includes("node_modules")) return undefined;
+
+          if (
+            /node_modules\/(react|react-dom|scheduler|clsx|tailwind-merge|class-variance-authority)\//.test(id)
+          ) {
+            return "vendor-react";
+          }
+          if (id.includes("node_modules/@radix-ui/")) {
+            return "vendor-ui";
+          }
+          if (id.includes("node_modules/lucide-react/")) {
+            return "vendor-lucide";
+          }
+          if (id.includes("node_modules/@supabase/")) {
+            return "vendor-supabase";
+          }
+          if (id.includes("node_modules/gsap/")) {
+            return "vendor-gsap";
+          }
+          if (/node_modules\/(react-hook-form|@hookform|zod)\//.test(id)) {
+            return "vendor-form";
+          }
+          if (/node_modules\/(react-quill-new|quill)\//.test(id)) {
+            return "vendor-editor";
+          }
+          if (/node_modules\/(recharts|recharts-scale|react-smooth|victory-vendor|d3-[^/]+)\//.test(id)) {
+            return "vendor-charts";
+          }
+          if (/node_modules\/(jspdf|jspdf-autotable|xlsx)\//.test(id)) {
+            return "vendor-export";
+          }
+          return undefined;
         },
       },
     },

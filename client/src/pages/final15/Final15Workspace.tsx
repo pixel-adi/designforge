@@ -785,7 +785,7 @@ export default function Final15Workspace() {
       if (attemptIds.length > 0) {
         const { data: respData } = await supabase
           .from("exam_responses")
-          .select("attempt_id, marks_awarded, rubric_marks, evaluator_feedback, exam_questions(part, pyq_tag)")
+          .select("attempt_id, marks_awarded, rubric_marks, mentor_comments, mentor_improvements, exam_questions(part, pyq_tag)")
           .in("attempt_id", attemptIds)
           .limit(60);
 
@@ -817,8 +817,9 @@ export default function Final15Workspace() {
           if (r.marks_awarded != null) {
             partBPercents.push(Math.min(100, (Number(r.marks_awarded) / (maxAxis * 5)) * 100));
           }
-          if (r.evaluator_feedback && highlights.length < 3) {
-            highlights.push(String(r.evaluator_feedback).slice(0, 140));
+          const feedbackNote = r.mentor_comments || r.mentor_improvements;
+          if (feedbackNote && highlights.length < 3) {
+            highlights.push(String(feedbackNote).slice(0, 140));
           }
         }
 
