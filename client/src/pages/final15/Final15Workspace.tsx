@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { supabase } from "@/lib/supabaseClient";
+import { supabase, hasActiveSupabaseToken } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -155,7 +155,7 @@ export default function Final15Workspace() {
     const init = async () => {
       // 1. Instant 0ms Guest Mode boot when arriving with ?guest=1 and no auth token
       const params = new URLSearchParams(window.location.search);
-      const hasAuthToken = Object.keys(localStorage).some((k) => k.startsWith("sb-") && k.endsWith("-auth-token"));
+      const hasAuthToken = hasActiveSupabaseToken();
       if (params.get("guest") === "1" && !hasAuthToken) {
         bootGuestSynchronously();
         return;

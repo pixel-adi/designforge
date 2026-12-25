@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { useLocation } from "wouter";
-import { supabase } from "@/lib/supabaseClient";
+import { supabase, hasActiveSupabaseToken } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -481,9 +481,13 @@ export default function PortalDashboard() {
 
         // If landing on OAuth redirect or cold reload, give Supabase a proper window to complete token exchange
         if (!session?.user) {
-          const hasLocalToken = typeof window !== 'undefined' && Object.keys(localStorage).some(k => (k.startsWith('sb-') && k.endsWith('-auth-token')) || k === 'supabase.auth.token');
-          
-          if (isOAuthHash || hasLocalToken) {
+          const hasLocalToken = hasActiveSupabaseToken();
+          const stillHasOAuthParams = typeof window !== 'undefined' && (
+            window.location.hash.includes('access_token=') ||
+            window.location.search.includes('code=')
+          );
+
+          if (stillHasOAuthParams || hasLocalToken) {
             // Loop up to 15 times (3.0s total) waiting for Supabase session to parse/exchange
             for (let i = 0; i < 15; i++) {
               await new Promise(r => setTimeout(r, 200));
@@ -491,6 +495,12 @@ export default function PortalDashboard() {
               const retryRes = await supabase.auth.getSession();
               if (retryRes.data?.session?.user) {
                 session = retryRes.data.session;
+                break;
+              }
+              if (retryRes.error) {
+                if (typeof window !== 'undefined' && window.location.hash.includes('access_token=')) {
+                  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                }
                 break;
               }
             }
