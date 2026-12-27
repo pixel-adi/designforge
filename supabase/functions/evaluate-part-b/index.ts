@@ -1,12 +1,27 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const ALLOWED_ORIGINS = [
+  "https://www.designforge.co.in",
+  "https://designforge.co.in",
+  "http://localhost:5173",
+  "http://localhost:3000",
+  "http://localhost:5000",
+  "http://localhost:5001",
+];
+
+function getCorsHeaders(req: Request) {
+  const origin = req.headers.get("origin") || "";
+  const allowed = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    "Access-Control-Allow-Origin": allowed,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+  };
+}
 
 serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -23,6 +38,24 @@ serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey || fallbackAnonKey);
 
+    // 0. Require authenticated caller (attempt owner or authorized staff)
+    const authHeader = req.headers.get("authorization") || "";
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (!token) {
+      return new Response(JSON.stringify({ error: "Missing authorization token" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 401,
+      });
+    }
+
+    const { data: { user: callerUser }, error: callerErr } = await supabase.auth.getUser(token);
+    if (callerErr || !callerUser?.id) {
+      return new Response(JSON.stringify({ error: "Invalid or expired authorization token" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 401,
+      });
+    }
+
     // 1. Fetch Gemini API configuration from system_settings
     const { data: settings } = await supabase
       .from("system_settings")
@@ -38,7 +71,7 @@ serve(async (req) => {
       });
     }
 
-    // 2. Fetch attempt, test, and candidate responses
+    // 2. Fetch attempt, test, and verify caller ownership or staff privilege
     const { data: attempt, error: attErr } = await supabase
       .from("exam_attempts")
       .select("*, exam_tests(*)")
@@ -46,6 +79,40 @@ serve(async (req) => {
       .single();
 
     if (attErr || !attempt) throw new Error("Attempt not found");
+
+    const callerEmail = (callerUser.email || "").toLowerCase();
+    const [{ data: candOwner }, { data: staffRow }] = await Promise.all([
+      supabase.from("exam_candidates").select("auth_user_id").eq("id", attempt.candidate_id).maybeSingle(),
+      supabase.from("staff_users").select("role").eq("auth_user_id", callerUser.id).maybeSingle(),
+    ]);
+
+    const isStaff =
+      callerEmail.endsWith("@designforge.co.in") ||
+      Boolean(staffRow && (staffRow.role === "admin" || staffRow.role === "mentor"));
+    const isOwner = Boolean(candOwner && candOwner.auth_user_id === callerUser.id);
+
+    if (!isOwner && !isStaff) {
+      return new Response(JSON.stringify({ error: "Access Denied: You do not own this attempt." }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 403,
+      });
+    }
+
+    // Prevent non-staff callers from re-evaluating an already finalized attempt (protects quota & mentor scores)
+    if (!isStaff && attempt.part_b_evaluation_status === "completed") {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          alreadyEvaluated: true,
+          scorePartB: attempt.score_part_b,
+          totalScore: attempt.total_score,
+        }),
+        {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        }
+      );
+    }
 
     const { data: responses, error: respErr } = await supabase
       .from("exam_responses")

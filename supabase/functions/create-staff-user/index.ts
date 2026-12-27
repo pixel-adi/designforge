@@ -35,29 +35,21 @@ Deno.serve(async (req) => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Decode JWT to get caller's identity
+    // Cryptographically verify JWT against Supabase Auth
     const authHeader = req.headers.get("authorization") || "";
-    const token = authHeader.replace("Bearer ", "");
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
 
     if (!token) {
       return jsonOk(req, { error: "Missing authorization token" }, 401);
     }
 
-    let callerUid = "";
-    let callerEmail = "";
-    try {
-      const payloadBase64 = token.split(".")[1];
-      const payload = JSON.parse(atob(payloadBase64));
-      callerUid = payload.sub || "";
-      callerEmail = (payload.email || "").toLowerCase();
-      console.log("Caller:", callerEmail, "| UID:", callerUid);
-    } catch {
-      return jsonOk(req, { error: "Invalid token format" }, 401);
+    const { data: { user: callerUser }, error: callerAuthErr } = await supabase.auth.getUser(token);
+    if (callerAuthErr || !callerUser?.id) {
+      return jsonOk(req, { error: "Invalid or expired authorization token" }, 401);
     }
 
-    if (!callerUid) {
-      return jsonOk(req, { error: "Invalid token: missing user ID" }, 401);
-    }
+    const callerUid = callerUser.id;
+    const callerEmail = (callerUser.email || "").toLowerCase();
 
     // Verify caller has administrator privileges
     const { data: staffCheck, error: staffError } = await supabase

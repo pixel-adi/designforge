@@ -1739,23 +1739,52 @@ export default function PortalDashboard() {
     if (leaderboard.length === 0) setLoadingLeaderboard(true);
     const safetyTimer = setTimeout(() => setLoadingLeaderboard(false), 4000);
     try {
-      // Build defensive query without fragile !inner constraints
-      let query = supabase
-        .from('exam_attempts')
-        .select(`id, score_part_a, total_part_a, score_part_b, total_score, part_b_evaluation_status, candidate_id, test_id, exam_candidates(name, avatar_url, education_level, access_level), exam_tests(title, program_format)`)
-        .eq('status', 'completed')
-        .order('total_score', { ascending: false, nullsFirst: false })
-        .order('score_part_a', { ascending: false, nullsFirst: false })
-        .limit(100);
+      let data: any[] | null = null;
 
-      if (leaderboardFilterTestId !== 'all') {
-         query = query.eq('test_id', leaderboardFilterTestId);
-      }
+      // Primary path: non-PII Leaderboard RPC (does not expose candidate emails/phones)
+      const { data: rpcRows, error: rpcErr } = await supabase.rpc('get_portal_leaderboard', {
+        p_test_id: leaderboardFilterTestId === 'all' ? null : leaderboardFilterTestId,
+      });
 
-      const { data, error } = await query;
-      
-      if (error) {
-        console.warn('Leaderboard fetch warning:', error);
+      if (!rpcErr && Array.isArray(rpcRows)) {
+        data = rpcRows.map((row: any) => ({
+          id: row.id,
+          score_part_a: row.score_part_a,
+          total_part_a: row.total_part_a,
+          score_part_b: row.score_part_b,
+          total_score: row.total_score,
+          part_b_evaluation_status: row.part_b_evaluation_status,
+          candidate_id: row.candidate_id,
+          test_id: row.test_id,
+          exam_candidates: {
+            name: row.candidate_name,
+            avatar_url: row.avatar_url,
+            education_level: row.education_level,
+            access_level: row.access_level,
+          },
+          exam_tests: {
+            title: row.test_title,
+            program_format: row.program_format,
+          },
+        }));
+      } else {
+        // Transitional fallback if RPC migration has not been applied yet
+        let query = supabase
+          .from('exam_attempts')
+          .select(`id, score_part_a, total_part_a, score_part_b, total_score, part_b_evaluation_status, candidate_id, test_id, exam_candidates(name, avatar_url, education_level, access_level), exam_tests(title, program_format)`)
+          .eq('status', 'completed')
+          .order('total_score', { ascending: false, nullsFirst: false })
+          .order('score_part_a', { ascending: false, nullsFirst: false })
+          .limit(100);
+
+        if (leaderboardFilterTestId !== 'all') {
+          query = query.eq('test_id', leaderboardFilterTestId);
+        }
+        const fallbackRes = await query;
+        if (fallbackRes.error) {
+          console.warn('Leaderboard fetch warning:', fallbackRes.error);
+        }
+        data = fallbackRes.data;
       }
 
       if (data && data.length > 0) {
