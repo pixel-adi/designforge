@@ -43,9 +43,26 @@ BEGIN
 END;
 $$;
 
--- CRITICAL FIX FOR 42501 ERRORS ON prep_enrolments / prep_task_completions / prep_diagnostic_scores:
--- Mumbai's pre-migration `private.prep_is_owner` pointed at the empty legacy `prep_profiles` table
--- instead of `public.exam_candidates`, causing `prep_is_owner` to return FALSE for all 446 students.
+-- Drop 11 unused 0-row orphan v1 prep tables left over from Mumbai's initial creation FIRST
+-- (these were the only objects referencing the old `private.prep_is_owner(record_user_id)` signature)
+DROP TABLE IF EXISTS
+  public.prep_milestones,
+  public.prep_drills,
+  public.prep_critiques,
+  public.prep_simulations,
+  public.prep_error_ledger,
+  public.prep_diaries,
+  public.prep_recordings,
+  public.prep_portfolio,
+  public.prep_custom_plans,
+  public.prep_portal_announcements,
+  public.prep_profiles
+CASCADE;
+
+-- Drop & recreate `private.prep_is_owner` cleanly pointing to `public.exam_candidates`
+-- (Active v2 policies depend on `public.prep_is_owner`, which stays in place untouched)
+DROP FUNCTION IF EXISTS private.prep_is_owner(UUID);
+
 CREATE OR REPLACE FUNCTION private.prep_is_owner(p_candidate_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -123,21 +140,6 @@ REVOKE ALL ON FUNCTION private.is_mentor_or_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_mentor_or_admin() TO authenticated, postgres, service_role;
 REVOKE ALL ON FUNCTION private.is_any_staff() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_any_staff() TO authenticated, postgres, service_role;
-
--- Drop 11 unused 0-row orphan v1 prep tables left over from Mumbai's initial creation
-DROP TABLE IF EXISTS
-  public.prep_milestones,
-  public.prep_drills,
-  public.prep_critiques,
-  public.prep_simulations,
-  public.prep_error_ledger,
-  public.prep_diaries,
-  public.prep_recordings,
-  public.prep_portfolio,
-  public.prep_custom_plans,
-  public.prep_portal_announcements,
-  public.prep_profiles
-CASCADE;
 
 -- 2. Non-PII Portal Leaderboard RPC (exposes zero emails, phone numbers, or auth_user_ids)
 CREATE OR REPLACE FUNCTION public.get_portal_leaderboard(p_test_id UUID DEFAULT NULL)
