@@ -3,8 +3,76 @@
 -- Safe and idempotent — run once in Mumbai Supabase -> SQL Editor
 -- =========================================================================
 
--- 1. Staff Role Helpers in non-exposed `private` schema
+-- 1. Staff Role & Prep Tracker Ownership Helpers in non-exposed `private` schema
 CREATE SCHEMA IF NOT EXISTS private;
+
+-- Refresh private.is_admin() and private.is_sme_or_admin() to ensure Mumbai matches Sydney 100%
+CREATE OR REPLACE FUNCTION private.is_admin()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN (
+    coalesce((SELECT auth.jwt()->>'email'), '') ILIKE '%@designforge.co.in'
+    OR EXISTS (
+      SELECT 1 FROM public.staff_users
+      WHERE auth_user_id = (SELECT auth.uid()) AND role = 'admin'
+    )
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.is_sme_or_admin()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN (
+    coalesce((SELECT auth.jwt()->>'email'), '') ILIKE '%@designforge.co.in'
+    OR EXISTS (
+      SELECT 1 FROM public.staff_users
+      WHERE auth_user_id = (SELECT auth.uid()) AND role IN ('admin', 'sme')
+    )
+  );
+END;
+$$;
+
+-- CRITICAL FIX FOR 42501 ERRORS ON prep_enrolments / prep_task_completions / prep_diagnostic_scores:
+-- Mumbai's pre-migration `private.prep_is_owner` pointed at the empty legacy `prep_profiles` table
+-- instead of `public.exam_candidates`, causing `prep_is_owner` to return FALSE for all 446 students.
+CREATE OR REPLACE FUNCTION private.prep_is_owner(p_candidate_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN EXISTS (
+    SELECT 1 FROM public.exam_candidates
+    WHERE id = p_candidate_id
+      AND auth_user_id = (SELECT auth.uid())
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.prep_is_owner(p_candidate_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN private.prep_is_owner(p_candidate_id);
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION private.is_mentor_or_admin()
 RETURNS BOOLEAN
@@ -15,10 +83,10 @@ SET search_path = public
 AS $$
 BEGIN
   RETURN (
-    coalesce(auth.jwt()->>'email', '') ILIKE '%@designforge.co.in'
+    coalesce((SELECT auth.jwt()->>'email'), '') ILIKE '%@designforge.co.in'
     OR EXISTS (
       SELECT 1 FROM public.staff_users
-      WHERE auth_user_id = auth.uid() AND role IN ('admin', 'mentor')
+      WHERE auth_user_id = (SELECT auth.uid()) AND role IN ('admin', 'mentor')
     )
   );
 END;
@@ -33,20 +101,43 @@ SET search_path = public
 AS $$
 BEGIN
   RETURN (
-    coalesce(auth.jwt()->>'email', '') ILIKE '%@designforge.co.in'
+    coalesce((SELECT auth.jwt()->>'email'), '') ILIKE '%@designforge.co.in'
     OR EXISTS (
       SELECT 1 FROM public.staff_users
-      WHERE auth_user_id = auth.uid() AND role IN ('admin', 'sme', 'mentor')
+      WHERE auth_user_id = (SELECT auth.uid()) AND role IN ('admin', 'sme', 'mentor')
     )
   );
 END;
 $$;
 
 GRANT USAGE ON SCHEMA private TO authenticated, postgres, service_role;
+REVOKE ALL ON FUNCTION private.is_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.is_admin() TO authenticated, postgres, service_role;
+REVOKE ALL ON FUNCTION private.is_sme_or_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.is_sme_or_admin() TO authenticated, postgres, service_role;
+REVOKE ALL ON FUNCTION private.prep_is_owner(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.prep_is_owner(UUID) TO authenticated, postgres, service_role;
+REVOKE ALL ON FUNCTION public.prep_is_owner(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.prep_is_owner(UUID) TO authenticated, postgres, service_role;
 REVOKE ALL ON FUNCTION private.is_mentor_or_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_mentor_or_admin() TO authenticated, postgres, service_role;
 REVOKE ALL ON FUNCTION private.is_any_staff() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_any_staff() TO authenticated, postgres, service_role;
+
+-- Drop 11 unused 0-row orphan v1 prep tables left over from Mumbai's initial creation
+DROP TABLE IF EXISTS
+  public.prep_milestones,
+  public.prep_drills,
+  public.prep_critiques,
+  public.prep_simulations,
+  public.prep_error_ledger,
+  public.prep_diaries,
+  public.prep_recordings,
+  public.prep_portfolio,
+  public.prep_custom_plans,
+  public.prep_portal_announcements,
+  public.prep_profiles
+CASCADE;
 
 -- 2. Non-PII Portal Leaderboard RPC (exposes zero emails, phone numbers, or auth_user_ids)
 CREATE OR REPLACE FUNCTION public.get_portal_leaderboard(p_test_id UUID DEFAULT NULL)
